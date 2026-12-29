@@ -15,6 +15,7 @@
     "@veh/agents": "workspace:*",
     "@veh/core": "workspace:*",
     "@veh/mcp-server": "workspace:*",
-    "@veh/media": "workspace:*"
+    "@veh/media": "workspace:*",
+    "@veh/studio": "workspace:*"
   }
 }

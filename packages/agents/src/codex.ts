@@ -347,6 +347,27 @@ export class CodexAdapter implements AgentAdapter {
     let usage: AgentUsage | undefined;
     const rawTraceLines: string[] = [];
 
+    if (input.signal?.aborted) {
+      emit({
+        timestamp: new Date().toISOString(),
+        kind: "warning",
+        summary: "Agent run stopped by user.",
+      });
+      return {
+        agent: this.name,
+        model: resolvedModelLabel,
+        tracePath,
+        traces,
+        exitCode: 130,
+        aborted: true,
+        finalMessage: "Agent run stopped.",
+        stdout: "",
+        stderr: "",
+      };
+    }
+
+    let wasAborted = false;
+
     const { exitCode, stdout, stderr } = await new Promise<{
       exitCode: number;
       stdout: string;
@@ -360,6 +381,38 @@ export class CodexAdapter implements AgentAdapter {
       const outChunks: Buffer[] = [];
       const errChunks: Buffer[] = [];
       let stdoutLineBuf = "";
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
+
+      const onAbort = (): void => {
+        if (wasAborted) {
+          return;
+        }
+        wasAborted = true;
+        emit({
+          timestamp: new Date().toISOString(),
+          kind: "warning",
+          summary: "Agent run stopped by user.",
+        });
+        child.kill("SIGTERM");
+        killTimer = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Child already exited.
+          }
+        }, 2000);
+        killTimer.unref();
+      };
+
+      input.signal?.addEventListener("abort", onAbort, { once: true });
+
+      const cleanup = (): void => {
+        input.signal?.removeEventListener("abort", onAbort);
+        if (killTimer) {
+          clearTimeout(killTimer);
+          killTimer = undefined;
+        }
+      };
 
       const handleLine = (line: string): void => {
         const trimmed = line.trim();
@@ -403,13 +456,17 @@ export class CodexAdapter implements AgentAdapter {
         }
       });
 
-      child.on("error", reject);
+      child.on("error", (err) => {
+        cleanup();
+        reject(err);
+      });
       child.on("close", (code) => {
+        cleanup();
         if (stdoutLineBuf.trim()) {
           handleLine(stdoutLineBuf);
         }
         resolve({
-          exitCode: code ?? 1,
+          exitCode: code ?? (wasAborted ? 130 : 1),
           stdout: Buffer.concat(outChunks).toString("utf8"),
           stderr: Buffer.concat(errChunks).toString("utf8"),
         });
@@ -424,6 +481,22 @@ export class CodexAdapter implements AgentAdapter {
       rawTraceLines.length > 0 ? `${rawTraceLines.join("\n")}\n` : "",
       "utf8",
     );
+
+    if (wasAborted) {
+      return {
+        agent: this.name,
+        model: detectedModel ?? resolvedModelLabel,
+        ...(threadId ? { threadId } : {}),
+        tracePath,
+        ...(usage ? { usage } : {}),
+        traces,
+        exitCode: 130,
+        aborted: true,
+        finalMessage: "Agent run stopped.",
+        stdout,
+        stderr,
+      };
+    }
 
     if (exitCode !== 0) {
       const detail = (stderr || stdout).trim().slice(-1000);

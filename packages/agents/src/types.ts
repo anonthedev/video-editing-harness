@@ -42,6 +42,7 @@ export interface RunEditInput {
   cwd?: string;
   model?: string;
   pathEnv?: string;
+  signal?: AbortSignal;
   onTrace?: (event: AgentTraceEvent) => void;
 }
 
@@ -53,6 +54,7 @@ export interface RunEditResult {
   usage?: AgentUsage;
   traces: AgentTraceEvent[];
   exitCode: number;
+  aborted?: boolean;
   finalMessage: string;
   stdout: string;
   stderr: string;

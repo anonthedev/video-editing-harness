@@ -534,7 +534,6 @@ export function renderHyperframesTemplateHtml(
         data-duration="${durationSec}"
         data-track-index="0"
         preload="auto"
-        muted
         playsinline
       ></video>
 

@@ -1,0 +1,44 @@
+{
+  "name": "@veh/studio",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build",
+    "build:server": "tsc -p tsconfig.json",
+    "build:client": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
+    "dev:client": "vite"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.6",
+    "@hyperframes/player": "0.10.81",
+    "@hyperframes/studio": "0.10.81",
+    "@hyperframes/studio-server": "0.10.81",
+    "@veh/agents": "workspace:*",
+    "@veh/core": "workspace:*",
+    "@veh/mcp-server": "workspace:*",
+    "@veh/media": "workspace:*",
+    "dockview-react": "8.3.1",
+    "hono": "^4.13.16",
+    "open": "^10.0.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.0"
+  }
+}

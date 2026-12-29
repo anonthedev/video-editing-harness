@@ -59,7 +59,8 @@ import {
   type StockProviderChoice,
 } from "@veh/media";
 import { startStdioMcpServer } from "@veh/mcp-server";
-import { assertAgentAvailable } from "@veh/agents";
+import { assertAgentAvailable, getAgentAdapter } from "@veh/agents";
+import { startVehStudioServer } from "@veh/studio";
 
 interface ParsedCli {
   command: string | undefined;
@@ -98,6 +99,7 @@ interface ParsedCli {
     quality?: "working" | "source";
     template?: HyperframesTemplate;
     port?: number;
+    noOpen: boolean;
     preserveAudio?: boolean;
     skipCheck: boolean;
     from?: string;
@@ -121,6 +123,7 @@ export function parseCliArgs(argv: string[]): ParsedCli {
     transparent: false,
     skipCheck: false,
     noCommit: false,
+    noOpen: false,
     noNormalize: false,
     force: false,
     json: false,
@@ -188,6 +191,8 @@ export function parseCliArgs(argv: string[]): ParsedCli {
       flags.template = HyperframesTemplateSchema.parse(argv[++i]);
     } else if (arg === "--port") {
       flags.port = Number(argv[++i]);
+    } else if (arg === "--no-open") {
+      flags.noOpen = true;
     } else if (arg === "--preserve-audio") {
       flags.preserveAudio = true;
     } else if (arg === "--composition-audio") {
@@ -247,6 +252,21 @@ export function parseCliArgs(argv: string[]): ParsedCli {
 }
 
 const COMMAND_HELP: Record<string, string> = {
+  studio: [
+    "veh studio — launch the local browser studio UI for a video or workspace",
+    "",
+    "Usage: veh studio <video-or-workspace> [options]",
+    "",
+    "Options:",
+    "  -w, --workspace <dir>       Override .veh workspace directory",
+    "      --port <n>              Local port on 127.0.0.1 (default: 4173)",
+    "      --no-open               Do not automatically open the browser",
+    "  -a, --agent <codex|claude>  Default agent in Agent Chat (default: codex)",
+    "  -m, --model <model>         Default model in Agent Chat",
+    "",
+    "Notes:",
+    "  Binds strictly to 127.0.0.1 and lazily initializes workspace metadata without calling Deepgram upfront.",
+  ].join("\n"),
   edit: [
     "veh edit — run a local coding agent (codex or claude) against a video or workspace",
     "",
@@ -403,6 +423,8 @@ function usage(): string {
     "Agent Editing & MCP:",
     '  veh edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent codex|claude] [--workspace <dir>] [--out <file>] [--model <model>] [--no-normalize] [--json]',
     "      Drive a local coding agent over MCP; creates a version only when a render runs.",
+    "  veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent codex|claude] [--model <model>]",
+    "      Launch the local browser studio UI on 127.0.0.1:4173 for a single workspace.",
     "  veh mcp [--workspace <dir>] [--from <id>] [--label <name>] [--no-commit] [--allow-output <path>]",
     "      Start the stdio MCP server for external coding agents.",
     "",
@@ -507,6 +529,45 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 
   switch (parsed.command) {
+    case "studio": {
+      const target = parsed.positionals[0];
+      if (!target) {
+        throw new Error(
+          "Usage: veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent codex|claude] [--model <model>]",
+        );
+      }
+      const adapter = getAgentAdapter(parsed.flags.agent);
+      const running = await startVehStudioServer({
+        targetPath: target,
+        workspaceDir: parsed.flags.workspace,
+        port: parsed.flags.port,
+        openBrowser: !parsed.flags.noOpen,
+        defaultAgent: adapter.name,
+        defaultModel: parsed.flags.model,
+        mcpServerCommand: process.execPath,
+        mcpServerArgs: [selfCliEntrypoint(), "mcp"],
+      });
+
+      process.stdout.write(
+        [
+          `Studio:    ${running.url}`,
+          `Workspace: ${running.workspaceDir}`,
+          "Press Ctrl+C to stop.",
+        ].join("\n") + "\n",
+      );
+
+      await new Promise<void>((resolve) => {
+        const shutdown = () => {
+          process.off("SIGINT", shutdown);
+          process.off("SIGTERM", shutdown);
+          void running.close().finally(resolve);
+        };
+        process.on("SIGINT", shutdown);
+        process.on("SIGTERM", shutdown);
+      });
+      return 0;
+    }
+
     case "mcp": {
       await startStdioMcpServer({
         defaultWorkspaceDir: parsed.flags.workspace,

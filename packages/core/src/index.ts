@@ -10,3 +10,4 @@ export * from "./workspace.js";
 export * from "./web-actions.js";
 export * from "./versions.js";
 export * from "./hyperframes.js";
+export * from "./studio.js";

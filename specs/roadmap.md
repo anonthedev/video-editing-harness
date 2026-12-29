@@ -25,3 +25,8 @@
   - Supports `overlay` mode (transparent alpha ProRes 4444 intermediate composited over the active video with bit-exact `-c:a copy` audio) for kinetic captions and callouts, plus `composition` mode for full-screen app demos with animated circular face-bubble PiP and standalone animated scenes.
   - Gates renders with `hyperframes lint` and `hyperframes check`, supports live local `veh hf preview`, and commits `hyperframes` version nodes with composition snapshots restorable via `veh checkout`.
   - Exposes six HyperFrames authoring, check, and render tools over CLI (`veh hf`) and MCP for `codex` and `claude`.
+- [x] **06 Local Web Studio UI** — `specs/features/06-web-studio/`
+  - Launches a loopback-only local browser studio (`veh studio`) on `127.0.0.1:4173` built on HyperFrames Studio dockable panels and the embedded HyperFrames player for a single workspace.
+  - Previews committed versions with HTTP range scrubbing, unrendered rough-cut EDL edits via instant client-side skip-playback, live HyperFrames compositions, and toggleable `9:16` safe-zone and face-box overlays.
+  - Provides interactive **Version Tree**, **Transcript & EDL**, and **HyperFrames** panels to inspect, edit, check, branch, checkout, and render workspace stages.
+  - Streams live `codex` / `claude` agent turns in an **Agent Chat** panel with cancel support and live workspace refresh.

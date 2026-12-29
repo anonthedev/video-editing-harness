@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   BrollDocumentSchema,
@@ -239,6 +239,58 @@ export async function writeEdl(
 export async function readEdl(workspaceDir: string): Promise<EdlDocument> {
   const paths = workspacePaths(workspaceDir);
   return EdlDocumentSchema.parse(await readJson(paths.edlJson));
+}
+
+export async function listEdlRevisions(workspaceDir: string): Promise<number[]> {
+  const paths = workspacePaths(workspaceDir);
+  if (!existsSync(paths.revisionsDir)) {
+    return [];
+  }
+  const entries = await readdir(paths.revisionsDir);
+  const revisions: number[] = [];
+  for (const name of entries) {
+    const match = name.match(/^rev-(\d+)\.json$/);
+    if (match?.[1]) {
+      revisions.push(Number.parseInt(match[1], 10));
+    }
+  }
+  return revisions.sort((a, b) => a - b);
+}
+
+export async function readPreviousEdlRevision(
+  workspaceDir: string,
+  currentRevision: number,
+): Promise<EdlDocument | undefined> {
+  const revisions = await listEdlRevisions(workspaceDir);
+  let target: number | undefined;
+  for (const rev of revisions) {
+    if (rev < currentRevision) {
+      target = rev;
+    }
+  }
+  if (target === undefined) {
+    return undefined;
+  }
+  const paths = workspacePaths(workspaceDir);
+  const revFile = path.join(
+    paths.revisionsDir,
+    `rev-${String(target).padStart(4, "0")}.json`,
+  );
+  if (!existsSync(revFile)) {
+    return undefined;
+  }
+  return EdlDocumentSchema.parse(await readJson(revFile));
+}
+
+export async function readVersionEdl(
+  workspaceDir: string,
+  versionId: string,
+): Promise<EdlDocument | undefined> {
+  const vp = versionPaths(workspaceDir, versionId);
+  if (!existsSync(vp.edlJson)) {
+    return undefined;
+  }
+  return EdlDocumentSchema.parse(await readJson(vp.edlJson));
 }
 
 export async function writeReframeDocument(
