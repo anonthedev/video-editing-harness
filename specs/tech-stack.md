@@ -1,0 +1,24 @@
+# Tech Stack
+
+- Runtime: Node.js `>=22.19.0` (ESM)
+- Language: TypeScript (strict mode, `NodeNext` module resolution)
+- Package manager: `pnpm` monorepo (`packages/*`, `apps/*`)
+- Test runner: Vitest (`pnpm test`)
+- Media engine: local `ffmpeg` and `ffprobe` on `PATH`
+- Milestone 1 ASR provider: Deepgram REST API (`nova-3`, `filler_words=true`, word-level timestamps) authenticated via `DEEPGRAM_API_KEY` in `.env` or environment
+- Milestone 1 VAD engine: local Silero VAD v5 ONNX (`avr-vad` + `onnxruntime-node`, `32` ms frames at `16` kHz)
+- Face detection engine: bundled local YuNet ONNX (`face_detection_yunet_2023mar.onnx` via `onnxruntime-node`, `4` fps default sampling, bounding box + 5 facial landmarks)
+- Web capture & code visuals engine: local headless Chromium via `playwright` (scrolling MP4 webpage recordings, PNG screenshots, and offline SVG/HTML asset rendering)
+- Motion graphics & kinetic captions engine: local `hyperframes` (`^0.10.81`, HTML/CSS/GSAP compositions, `lint`/`check`/`preview`/`render` CLI with MP4 and transparent ProRes 4444 alpha output)
+- Stock B-roll providers: Pixabay REST API (`PIXABAY_API_KEY`) and Pexels REST API (`PEXELS_API_KEY`) loaded from `.env` or environment
+- Agent tool protocol: Model Context Protocol (`@modelcontextprotocol/sdk`) over stdio
+- Agent runtime adapters: local child processes for `codex` and `claude`
+- Manual proof surface: Linux workstation with `ffmpeg`, `ffprobe`, a real solo talking-head `.mp4`, and `DEEPGRAM_API_KEY`
+
+## Workspace Packages
+
+- `packages/core`: pure TypeScript schemas, word-indexed transcript model, RMS breath/silence/valley analysis, EDL manipulation, and segment planning
+- `packages/media`: `ffprobe`/`ffmpeg` wrappers, PCM extraction, Deepgram transcription client, and frame-accurate rough-cut renderer
+- `packages/mcp-server`: MCP stdio server exposing deterministic workspace, analysis, EDL, and render tools
+- `packages/agents`: pluggable coding agent adapter interface with `codex` and `claude` adapters
+- `apps/cli`: `veh` command-line binary exposing deterministic subcommands, MCP server startup, and `veh edit`

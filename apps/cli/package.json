@@ -1,0 +1,20 @@
+{
+  "name": "@veh/cli",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "veh": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node ./dist/index.js"
+  },
+  "dependencies": {
+    "@veh/agents": "workspace:*",
+    "@veh/core": "workspace:*",
+    "@veh/mcp-server": "workspace:*",
+    "@veh/media": "workspace:*"
+  }
+}

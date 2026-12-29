@@ -26,8 +26,9 @@ __pycache__/
 *.m4a
 renders/
 proxies/
-models/
+/models/
 .cache/
+*.veh/
 
 # Environment & secrets
 .env

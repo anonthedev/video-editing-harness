@@ -6,7 +6,7 @@
 
 ## Architectural Principles
 
-- **Deterministic media tools over raw LLM ffmpeg scripts:** Keep transcription, forced alignment, audio normalization, face detection, and frame extraction in reliable, testable CLI/MCP tools.
+- **Deterministic media tools for stateful/fragile passes + guarded `ffmpeg` MCP access:** Keep transcription, forced alignment/VAD, RMS cut snapping, word-indexed EDL rendering, and audio mastering in reliable, testable CLI/MCP tools; expose guarded `run_ffmpeg` / `run_ffprobe` MCP tools for general media operations (merging clips, speed changes, B-roll overlays, frame extraction) while enforcing in code that source footage and workspace metadata are never overwritten.
 - **Separation of rough cut and visual styling:** Maintain a word-indexed EDL/transcript layer separate from captions, B-roll, and motion graphics so conversational edits are surgical diffs.
 - **BYO-sub cleanly:** Drive locally installed, user-authenticated agent CLIs/ACP servers as child processes. Do not scrape or proxy provider OAuth tokens.
 - **Fast preview, deterministic export:** Favor instant in-browser preview for iterative chat tweaks, reserving full MP4 rendering for final export.

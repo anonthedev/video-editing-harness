@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src"
+  },
+  "references": [
+    { "path": "../../packages/core" },
+    { "path": "../../packages/media" },
+    { "path": "../../packages/mcp-server" },
+    { "path": "../../packages/agents" }
+  ],
+  "include": ["src/**/*.ts"]
+}
