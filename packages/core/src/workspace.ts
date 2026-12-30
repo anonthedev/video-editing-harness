@@ -2,16 +2,19 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  AudioMixDocumentSchema,
   BrollDocumentSchema,
   EdlDocumentSchema,
   FaceTrackDocumentSchema,
   ProjectManifestSchema,
   ReframeDocumentSchema,
   RmsEnvelopeSchema,
+  SourceClipsDocumentSchema,
   TranscriptDocumentSchema,
   VadTimelineSchema,
   VersionSegmentsDocumentSchema,
   VersionTreeDocumentSchema,
+  type AudioMixDocument,
   type BrollDocument,
   type EdlDocument,
   type FaceTrackDocument,
@@ -19,6 +22,7 @@ import {
   type ProjectManifest,
   type ReframeDocument,
   type RmsEnvelope,
+  type SourceClipsDocument,
   type TranscriptDocument,
   type VadTimeline,
   type VersionTreeDocument,
@@ -48,21 +52,29 @@ export function workspacePaths(workspaceDir: string) {
     facesJson: path.join(root, "faces.json"),
     reframeJson: path.join(root, "reframe.json"),
     brollJson: path.join(root, "broll.json"),
+    audioJson: path.join(root, "audio.json"),
+    sourcesJson: path.join(root, "sources.json"),
+    studioDb: path.join(root, "studio.db"),
     edlJson: path.join(root, "edl.json"),
     versionsJson: path.join(root, "versions.json"),
     versionsDir: path.join(root, "versions"),
     compositionsDir: path.join(root, "compositions"),
     revisionsDir: path.join(root, "revisions"),
     cacheDir: path.join(root, ".cache"),
+    sourcesDir: path.join(root, "sources"),
     assetsDir: path.join(root, "assets"),
     stockAssetsDir: path.join(root, "assets", "stock"),
     webAssetsDir: path.join(root, "assets", "web"),
     generatedAssetsDir: path.join(root, "assets", "generated"),
+    uploadAssetsDir: path.join(root, "assets", "uploads"),
+    audioAssetsDir: path.join(root, "assets", "audio"),
     outputDir: path.join(root, "output"),
     currentOutputMp4: path.join(root, "output", "current.mp4"),
     defaultOutputMp4: path.join(root, "output", "rough-cut.mp4"),
     defaultReframedMp4: path.join(root, "output", "reframed.mp4"),
     defaultBrollMp4: path.join(root, "output", "broll.mp4"),
+    defaultAudioMp4: path.join(root, "output", "audio-enhanced.mp4"),
+    assembledSourceMp4: path.join(root, "sources", "assembled-master.mp4"),
     defaultContactSheetPng: path.join(root, ".cache", "contact-sheet.png"),
   };
 }
@@ -75,6 +87,8 @@ export function versionPaths(workspaceDir: string, versionId: string) {
     edlJson: path.join(dir, "edl.json"),
     brollJson: path.join(dir, "broll.json"),
     reframeJson: path.join(dir, "reframe.json"),
+    audioJson: path.join(dir, "audio.json"),
+    sourcesJson: path.join(dir, "sources.json"),
     segmentsJson: path.join(dir, "segments.json"),
     compositionSnapshotDir: path.join(dir, "composition"),
   };
@@ -101,6 +115,7 @@ export async function ensureWorkspaceLayout(
   const paths = workspacePaths(workspaceDir);
   await Promise.all([
     mkdir(paths.root, { recursive: true }),
+    mkdir(paths.sourcesDir, { recursive: true }),
     mkdir(paths.revisionsDir, { recursive: true }),
     mkdir(paths.cacheDir, { recursive: true }),
     mkdir(paths.outputDir, { recursive: true }),
@@ -354,4 +369,40 @@ export async function readVersionSegments(
     await readJson(vp.segmentsJson),
   );
   return parsed.segments;
+}
+
+export async function writeAudioMixDocument(
+  workspaceDir: string,
+  doc: AudioMixDocument,
+): Promise<void> {
+  const paths = await ensureWorkspaceLayout(workspaceDir);
+  await writeJson(paths.audioJson, AudioMixDocumentSchema.parse(doc));
+}
+
+export async function readAudioMixDocument(
+  workspaceDir: string,
+): Promise<AudioMixDocument | undefined> {
+  const paths = workspacePaths(workspaceDir);
+  if (!existsSync(paths.audioJson)) {
+    return undefined;
+  }
+  return AudioMixDocumentSchema.parse(await readJson(paths.audioJson));
+}
+
+export async function writeSourceClipsDocument(
+  workspaceDir: string,
+  doc: SourceClipsDocument,
+): Promise<void> {
+  const paths = await ensureWorkspaceLayout(workspaceDir);
+  await writeJson(paths.sourcesJson, SourceClipsDocumentSchema.parse(doc));
+}
+
+export async function readSourceClipsDocument(
+  workspaceDir: string,
+): Promise<SourceClipsDocument | undefined> {
+  const paths = workspacePaths(workspaceDir);
+  if (!existsSync(paths.sourcesJson)) {
+    return undefined;
+  }
+  return SourceClipsDocumentSchema.parse(await readJson(paths.sourcesJson));
 }

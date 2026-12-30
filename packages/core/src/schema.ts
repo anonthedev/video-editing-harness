@@ -452,7 +452,9 @@ export type HyperframesContextDocument = z.infer<
 
 export const VersionKindSchema = z.enum([
   "source",
+  "assembly",
   "rough_cut",
+  "audio",
   "reframe",
   "broll",
   "hyperframes",
@@ -464,6 +466,8 @@ export const VersionStateFileSchema = z.enum([
   "edl.json",
   "broll.json",
   "reframe.json",
+  "audio.json",
+  "sources.json",
   "segments.json",
   "composition",
 ]);
@@ -510,3 +514,97 @@ export const VersionSegmentsDocumentSchema = z.object({
 export type VersionSegmentsDocument = z.infer<
   typeof VersionSegmentsDocumentSchema
 >;
+
+export const AudioEnhanceProviderSchema = z.enum([
+  "auto",
+  "elevenlabs",
+  "local",
+]);
+export type AudioEnhanceProvider = z.infer<typeof AudioEnhanceProviderSchema>;
+
+export const AudioEnhancePresetSchema = z.enum([
+  "isolate_voice",
+  "clean_voice",
+  "podcast_studio",
+  "light_cleanup",
+  "custom",
+]);
+export type AudioEnhancePreset = z.infer<typeof AudioEnhancePresetSchema>;
+
+export const AudioSfxCueSchema = z.object({
+  path: z.string().min(1),
+  atMs: z.number().nonnegative(),
+  volumeDb: z.number().min(-40).max(12).default(-6),
+});
+export type AudioSfxCue = z.infer<typeof AudioSfxCueSchema>;
+
+export const AudioEnhanceSettingsSchema = z.object({
+  provider: AudioEnhanceProviderSchema.default("auto"),
+  preset: AudioEnhancePresetSchema.default("clean_voice"),
+  highpassHz: z.number().min(20).max(300).default(80),
+  declick: z.boolean().default(true),
+  removeBackgroundVoices: z.boolean().default(true),
+  rnnoiseMix: z.number().min(0).max(1).default(0.85),
+  fftDenoiseNr: z.number().min(0).max(40).default(10),
+  voiceGate: z.boolean().default(true),
+  gateThresholdOffsetDb: z.number().min(8).max(40).default(22),
+  gateRangeDb: z.number().min(-60).max(-6).default(-24),
+  deess: z.boolean().default(true),
+  vocalEq: z.boolean().default(true),
+  compress: z.boolean().default(true),
+  normalizeLoudness: z.boolean().default(true),
+  targetLufs: z.number().min(-24).max(-6).default(-14),
+  musicPath: z.string().min(1).optional(),
+  musicVolumeDb: z.number().min(-40).max(0).default(-18),
+  musicDucking: z.boolean().default(true),
+  musicDuckRatio: z.number().min(1.5).max(16).default(6),
+  musicFadeInMs: z.number().min(0).max(10_000).default(600),
+  musicFadeOutMs: z.number().min(0).max(10_000).default(1200),
+  sfx: z.array(AudioSfxCueSchema).default([]),
+});
+export type AudioEnhanceSettings = z.infer<typeof AudioEnhanceSettingsSchema>;
+
+export const AudioMixDocumentSchema = z.object({
+  version: z.literal(1),
+  updatedAt: z.string(),
+  inputVideoPath: z.string().min(1),
+  speechPeakDbfs: z.number().optional(),
+  settings: AudioEnhanceSettingsSchema,
+});
+export type AudioMixDocument = z.infer<typeof AudioMixDocumentSchema>;
+
+export const SourceClipRoleSchema = z.enum([
+  "aroll",
+  "broll",
+  "screen",
+  "audio",
+]);
+export type SourceClipRole = z.infer<typeof SourceClipRoleSchema>;
+
+export const SourceClipEntrySchema = z.object({
+  id: z.string().min(1),
+  fileName: z.string().min(1),
+  relativePath: z.string().min(1),
+  absolutePath: z.string().min(1),
+  role: SourceClipRoleSchema.default("aroll"),
+  kind: z.enum(["video", "image", "audio"]).default("video"),
+  durationMs: z.number().nonnegative().default(0),
+  width: z.number().int().nonnegative().optional(),
+  height: z.number().int().nonnegative().optional(),
+  fps: z.number().positive().optional(),
+  hasAudio: z.boolean().default(false),
+  sizeBytes: z.number().nonnegative().default(0),
+  inMs: z.number().nonnegative().optional(),
+  outMs: z.number().positive().optional(),
+  label: z.string().optional(),
+  addedAt: z.string(),
+});
+export type SourceClipEntry = z.infer<typeof SourceClipEntrySchema>;
+
+export const SourceClipsDocumentSchema = z.object({
+  version: z.literal(1),
+  updatedAt: z.string(),
+  primaryClipId: z.string().min(1).nullable().default(null),
+  clips: z.array(SourceClipEntrySchema),
+});
+export type SourceClipsDocument = z.infer<typeof SourceClipsDocumentSchema>;

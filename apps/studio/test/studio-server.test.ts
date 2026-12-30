@@ -311,10 +311,37 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
           transcript: unknown;
           versions: { headId: string };
           activeVersion: { id: string; videoUrl: string };
+          agents: Array<{
+            name: string;
+            displayName: string;
+            binary: string;
+            transport: string;
+            available: boolean;
+          }>;
         };
         expect(state.transcript).toBeNull();
         expect(state.versions.headId).toBe("v0");
         expect(state.activeVersion.id).toBe("v0");
+        const agentNames = state.agents.map((a) => a.name);
+        expect(agentNames).toContain("codex");
+        expect(agentNames).toContain("claude");
+        expect(agentNames).toContain("opencode");
+        expect(agentNames).toContain("antigravity");
+        expect(agentNames).toContain("cursor");
+        expect(agentNames).toContain("gemini");
+        expect(agentNames).toContain("copilot");
+        expect(agentNames).toContain("kiro");
+        expect(state.agents.every((a) => Boolean(a.displayName && a.transport))).toBe(
+          true,
+        );
+
+        // Unknown agent returns 400 rather than 500
+        const badAgentRes = await studio.app.request("/api/agent/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: "hi", agent: "nonexistent-agent" }),
+        });
+        expect(badAgentRes.status).toBe(400);
 
         // HTTP 206 Partial Content range request
         const rangeRes = await studio.app.request("/api/media/video/v0", {

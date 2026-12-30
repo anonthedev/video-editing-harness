@@ -1,7 +1,7 @@
-import { Button } from "@hyperframes/studio/ui";
 import { useMemo, useState } from "react";
 import type { StudioVersionTreeNodeInfo } from "../../shared/types.js";
 import { studioApi } from "../api.js";
+import { GitBranchIcon } from "../components/Icons.js";
 import { useStudioStore } from "../store.js";
 
 interface FlatTreeRow {
@@ -49,11 +49,28 @@ export function VersionTreePanel() {
   if (!state) {
     return (
       <div className="veh-panel">
-        <div className="veh-empty">Loading version tree…</div>
+        <div className="veh-empty">Loading versions…</div>
       </div>
     );
   }
 
+  if (!state.versions || state.versionNodes.length === 0) {
+    return (
+      <div className="veh-panel">
+        <div className="veh-panel-body">
+          <div className="veh-empty">
+            <strong>No versions yet</strong>
+            <span>
+              Drop or upload a source video to initialize <code>v0</code> and
+              track every non-destructive edit here.
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const headId = state.versions.headId;
   const isDisabled = busy || Boolean(state.activeJob);
 
   const handleCheckout = async (versionId: string) => {
@@ -102,186 +119,171 @@ export function VersionTreePanel() {
 
   return (
     <div className="veh-panel">
-      <div className="veh-panel-toolbar">
-        <span className="veh-mono" style={{ fontSize: 12 }}>
-          Head: <strong>{state.versions.headId}</strong>
+      <div className="veh-subbar">
+        <GitBranchIcon size={12} />
+        <span className="veh-mono">
+          Head <strong>{headId}</strong>
         </span>
-        <span className="veh-muted" style={{ fontSize: 11 }}>
-          ({state.versionNodes.length} versions)
-        </span>
+        <span className="veh-muted">· {state.versionNodes.length} versions</span>
         <div className="veh-spacer" />
         {branchBaseVersionId && (
-          <>
-            <span className="veh-pill veh-pill--amber">
-              Branching from {branchBaseVersionId}
-            </span>
+          <span className="veh-pill veh-pill--amber">
+            Branch: {branchBaseVersionId}
             <button
               type="button"
-              className="veh-btn veh-btn--sm"
+              className="veh-pill-close"
               onClick={() => setBranchBaseVersionId(null)}
             >
-              Clear
+              ×
             </button>
-          </>
+          </span>
         )}
       </div>
 
       <div className="veh-panel-body">
         {panelError && <div className="veh-error-banner">{panelError}</div>}
 
-        {rows.map(({ node, depth }) => {
-          const isHead = node.id === state.versions.headId;
-          const isRoot = node.id === "v0";
-          const isBranchBase = branchBaseVersionId === node.id;
-          const deleteReason = isRoot
-            ? "Cannot delete root version `v0`."
-            : isHead
-              ? "Checkout another version before deleting the active head."
-              : undefined;
+        <div className="veh-version-list">
+          {rows.map(({ node, depth }) => {
+            const isHead = node.id === headId;
+            const isRoot = node.id === "v0";
+            const isBranchBase = branchBaseVersionId === node.id;
+            const deleteReason = isRoot
+              ? "Cannot delete source root v0"
+              : isHead
+                ? "Checkout another version before deleting active HEAD"
+                : undefined;
 
-          return (
-            <div
-              key={node.id}
-              className={`veh-version-card ${isHead ? "veh-version-card--head" : ""} ${isBranchBase ? "veh-version-card--branch" : ""}`}
-              style={{ marginLeft: Math.min(depth, 6) * 14 }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <span className="veh-mono" style={{ fontWeight: 700 }}>
-                  {isHead ? `* ${node.id}` : node.id}
-                </span>
-                <span className="veh-pill">{node.kind}</span>
-                {isHead && (
-                  <span className="veh-pill veh-pill--accent">HEAD</span>
-                )}
-                {node.label && (
-                  <span className="veh-pill veh-pill--emerald">
-                    {node.label}
-                  </span>
-                )}
-                <span className="veh-muted veh-mono" style={{ fontSize: 11 }}>
-                  {(node.metadata.durationMs / 1000).toFixed(2)}s ·{" "}
-                  {node.metadata.width}×{node.metadata.height}
-                </span>
-                <span
-                  className={`veh-pill ${node.transcriptAligned ? "" : "veh-pill--amber"}`}
-                  style={{ fontSize: 10 }}
-                >
-                  {node.transcriptAligned ? "aligned" : "unaligned"}
-                </span>
-              </div>
-
-              {node.reason && (
-                <div
-                  className="veh-muted"
-                  style={{ fontSize: 11, marginTop: 4 }}
-                >
-                  {node.reason}
-                </div>
-              )}
-
-              {editingLabelId === node.id ? (
-                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-                  <input
-                    className="veh-input"
-                    style={{ flex: 1 }}
-                    value={labelDraft}
-                    placeholder="Version label (empty clears)"
-                    onChange={(e) => setLabelDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        void handleSaveLabel(node.id);
-                      } else if (e.key === "Escape") {
-                        setEditingLabelId(null);
-                      }
-                    }}
+            return (
+              <div
+                key={node.id}
+                className={`veh-version-card ${isHead ? "veh-version-card--head" : ""} ${isBranchBase ? "veh-version-card--branch" : ""}`}
+                style={{ marginLeft: Math.min(depth, 5) * 14 }}
+              >
+                <div className="veh-version-top">
+                  <span
+                    className={`veh-version-dot ${isHead ? "veh-version-dot--head" : ""}`}
                   />
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={isDisabled}
-                    onClick={() => void handleSaveLabel(node.id)}
-                  >
-                    Save
-                  </Button>
-                  <button
-                    type="button"
-                    className="veh-btn veh-btn--sm"
-                    onClick={() => setEditingLabelId(null)}
-                  >
-                    Cancel
-                  </button>
+                  <span className="veh-mono veh-version-id">{node.id}</span>
+                  <span className="veh-pill">{node.kind}</span>
+                  {isHead && (
+                    <span className="veh-pill veh-pill--accent">HEAD</span>
+                  )}
+                  {node.label && (
+                    <span className="veh-pill veh-pill--emerald">
+                      {node.label}
+                    </span>
+                  )}
+                  <span className="veh-muted veh-mono veh-version-meta">
+                    {(node.metadata.durationMs / 1000).toFixed(1)}s ·{" "}
+                    {node.metadata.width}×{node.metadata.height}
+                  </span>
                 </div>
-              ) : (
-                <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="veh-btn veh-btn--sm"
-                    disabled={isDisabled || isHead}
-                    onClick={() => void handleCheckout(node.id)}
-                  >
-                    Checkout
-                  </button>
-                  <button
-                    type="button"
-                    className={`veh-btn veh-btn--sm ${isBranchBase ? "veh-btn--active" : ""}`}
-                    disabled={isDisabled}
-                    onClick={() =>
-                      setBranchBaseVersionId(isBranchBase ? null : node.id)
-                    }
-                  >
-                    {isBranchBase ? "Branch base" : "Branch from"}
-                  </button>
-                  <button
-                    type="button"
-                    className="veh-btn veh-btn--sm"
-                    disabled={isDisabled}
-                    onClick={() => {
-                      setEditingLabelId(node.id);
-                      setLabelDraft(node.label ?? "");
-                    }}
-                  >
-                    Label
-                  </button>
-                  {confirmDeleteId === node.id ? (
-                    <>
-                      <button
-                        type="button"
-                        className="veh-btn veh-btn--sm veh-btn--danger"
-                        disabled={isDisabled}
-                        onClick={() => void handleDelete(node.id)}
-                      >
-                        Confirm delete
-                      </button>
-                      <button
-                        type="button"
-                        className="veh-btn veh-btn--sm"
-                        onClick={() => setConfirmDeleteId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
+
+                {node.reason && (
+                  <div className="veh-version-reason">{node.reason}</div>
+                )}
+
+                {editingLabelId === node.id ? (
+                  <div className="veh-version-actions">
+                    <input
+                      className="veh-input veh-input--compact"
+                      style={{ flex: 1 }}
+                      value={labelDraft}
+                      placeholder="Label (empty clears)"
+                      autoFocus
+                      onChange={(e) => setLabelDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          void handleSaveLabel(node.id);
+                        } else if (e.key === "Escape") {
+                          setEditingLabelId(null);
+                        }
+                      }}
+                    />
                     <button
                       type="button"
-                      className="veh-btn veh-btn--sm veh-btn--danger"
-                      disabled={isDisabled || Boolean(deleteReason)}
-                      title={deleteReason}
-                      onClick={() => setConfirmDeleteId(node.id)}
+                      className="veh-btn veh-btn--primary veh-btn--xs"
+                      disabled={isDisabled}
+                      onClick={() => void handleSaveLabel(node.id)}
                     >
-                      Delete
+                      Save
                     </button>
-                  )}
-                </div>
-              )}
-
-              {deleteReason && (
-                <div className="veh-muted" style={{ fontSize: 10, marginTop: 4 }}>
-                  {deleteReason}
-                </div>
-              )}
-            </div>
-          );
-        })}
+                    <button
+                      type="button"
+                      className="veh-btn veh-btn--ghost veh-btn--xs"
+                      onClick={() => setEditingLabelId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="veh-version-actions">
+                    <button
+                      type="button"
+                      className="veh-btn veh-btn--xs"
+                      disabled={isDisabled || isHead}
+                      onClick={() => void handleCheckout(node.id)}
+                    >
+                      {isHead ? "Active" : "Checkout"}
+                    </button>
+                    <button
+                      type="button"
+                      className={`veh-btn veh-btn--xs ${isBranchBase ? "veh-btn--active" : ""}`}
+                      disabled={isDisabled}
+                      onClick={() =>
+                        setBranchBaseVersionId(isBranchBase ? null : node.id)
+                      }
+                    >
+                      {isBranchBase ? "Branching" : "Branch"}
+                    </button>
+                    <button
+                      type="button"
+                      className="veh-btn veh-btn--ghost veh-btn--xs"
+                      disabled={isDisabled}
+                      onClick={() => {
+                        setEditingLabelId(node.id);
+                        setLabelDraft(node.label ?? "");
+                      }}
+                    >
+                      Label
+                    </button>
+                    {confirmDeleteId === node.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="veh-btn veh-btn--danger veh-btn--xs"
+                          disabled={isDisabled}
+                          onClick={() => void handleDelete(node.id)}
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          className="veh-btn veh-btn--ghost veh-btn--xs"
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      !deleteReason && (
+                        <button
+                          type="button"
+                          className="veh-btn veh-btn--ghost veh-btn--xs veh-btn--danger-text"
+                          disabled={isDisabled}
+                          onClick={() => setConfirmDeleteId(node.id)}
+                        >
+                          Delete
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

@@ -1,8 +1,8 @@
-import { Button } from "@hyperframes/studio/ui";
 import type { EdlOp } from "@veh/core";
 import { mapDraftTimeToSourceMs } from "@veh/core/studio";
 import { useMemo, useState } from "react";
 import { studioApi } from "../api.js";
+import { ScissorsIcon } from "../components/Icons.js";
 import { useStudioStore } from "../store.js";
 
 export function TranscriptEdlPanel() {
@@ -44,7 +44,6 @@ export function TranscriptEdlPanel() {
     return map;
   }, [state?.transcript]);
 
-  // Determine the currently spoken word id for playhead highlighting.
   const activeWordId = useMemo(() => {
     if (!state?.transcript) {
       return null;
@@ -87,6 +86,22 @@ export function TranscriptEdlPanel() {
     }
   };
 
+  if (state.isEmpty) {
+    return (
+      <div className="veh-panel">
+        <div className="veh-panel-body">
+          <div className="veh-empty">
+            <strong>Waiting for source footage</strong>
+            <span>
+              Drop videos into the Preview stage, attach them in Agent Chat, or
+              place them in <code>sources/</code> to begin transcribing.
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!state.transcript || !state.edl) {
     return (
       <div className="veh-panel">
@@ -95,17 +110,17 @@ export function TranscriptEdlPanel() {
           <div className="veh-empty">
             <strong>Transcript not generated yet</strong>
             <span>
-              Analyze this video to transcribe words, detect fillers and breaths,
-              and enable interactive rough-cut EDL editing.
+              Transcribe words, detect fillers and breaths, and unlock
+              click-to-cut rough-cut editing.
             </span>
-            <Button
-              size="md"
-              variant="primary"
+            <button
+              type="button"
+              className="veh-btn veh-btn--primary"
               disabled={isDisabled}
               onClick={() => void handleAnalyze()}
             >
               Analyze video
-            </Button>
+            </button>
           </div>
         </div>
       </div>
@@ -164,7 +179,7 @@ export function TranscriptEdlPanel() {
       setBranchBaseVersionId(null);
       setToast({
         kind: "success",
-        text: `Committed ${res.state.activeVersion.id} (rough-cut).`,
+        text: `Committed ${res.state.activeVersion?.id ?? "new version"} (rough-cut).`,
       });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -238,6 +253,7 @@ export function TranscriptEdlPanel() {
               "Studio drop fillers",
             )
           }
+          title="Drop all detected filler words (um/uh)"
         >
           Drop fillers
         </button>
@@ -251,12 +267,13 @@ export function TranscriptEdlPanel() {
               "Studio trim pauses",
             )
           }
+          title="Trim audible breaths and pauses longer than 250ms"
         >
           Trim pauses
         </button>
         <button
           type="button"
-          className="veh-btn veh-btn--sm"
+          className="veh-btn veh-btn--ghost veh-btn--sm"
           disabled={isDisabled || !state.canUndoEdl}
           onClick={() => void handleUndo()}
         >
@@ -264,7 +281,7 @@ export function TranscriptEdlPanel() {
         </button>
         <button
           type="button"
-          className="veh-btn veh-btn--sm"
+          className="veh-btn veh-btn--ghost veh-btn--sm"
           disabled={isDisabled}
           onClick={() => void handleReset()}
         >
@@ -275,42 +292,47 @@ export function TranscriptEdlPanel() {
 
         <button
           type="button"
-          className={`veh-btn veh-btn--sm ${clickMode === "toggle" ? "veh-btn--active" : ""}`}
-          onClick={() =>
-            setClickMode(clickMode === "toggle" ? "seek" : "toggle")
-          }
-          title="Toggle whether clicking a word drops/keeps it or only seeks"
-        >
-          Click: {clickMode === "toggle" ? "Cut" : "Seek"}
-        </button>
-
-        <Button
-          size="sm"
-          variant="primary"
+          className="veh-btn veh-btn--primary veh-btn--sm"
           disabled={isDisabled}
           onClick={() => void handleRenderRoughCut()}
         >
-          Render rough cut
-        </Button>
+          <ScissorsIcon size={12} />
+          <span>Render</span>
+        </button>
       </div>
 
-      <div
-        className="veh-panel-toolbar"
-        style={{ fontSize: 11, padding: "5px 10px" }}
-      >
+      <div className="veh-subbar">
         <span className="veh-mono">
-          {keptCount}/{state.transcript.words.length} kept
+          {keptCount}/{state.transcript.words.length} words
         </span>
         {state.draftPlan && (
           <span className="veh-mono veh-muted">
-            Draft: {(state.draftPlan.totalDraftDurationMs / 1000).toFixed(2)}s /{" "}
-            {(state.draftPlan.sourceDurationMs / 1000).toFixed(2)}s (-
-            {(state.draftPlan.savedMs / 1000).toFixed(2)}s)
+            {(state.draftPlan.totalDraftDurationMs / 1000).toFixed(1)}s /{" "}
+            {(state.draftPlan.sourceDurationMs / 1000).toFixed(1)}s
+            {state.draftPlan.savedMs > 0
+              ? ` (-${(state.draftPlan.savedMs / 1000).toFixed(1)}s)`
+              : ""}
           </span>
         )}
-        <span className="veh-muted" style={{ marginLeft: "auto" }}>
-          Shift+click toggles word range
-        </span>
+        <div className="veh-spacer" />
+        <div className="veh-segmented" role="group" aria-label="Word click mode">
+          <button
+            type="button"
+            className={`veh-seg-btn ${clickMode === "toggle" ? "veh-seg-btn--active" : ""}`}
+            onClick={() => setClickMode("toggle")}
+            title="Click (or Shift+click range) to cut/keep words"
+          >
+            Cut
+          </button>
+          <button
+            type="button"
+            className={`veh-seg-btn ${clickMode === "seek" ? "veh-seg-btn--active" : ""}`}
+            onClick={() => setClickMode("seek")}
+            title="Click words to seek playhead only"
+          >
+            Seek
+          </button>
+        </div>
       </div>
 
       <div className="veh-panel-body">
@@ -325,26 +347,24 @@ export function TranscriptEdlPanel() {
             return (
               <span
                 key={word.id}
-                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
               >
                 <button
                   type="button"
                   className={`veh-word ${isDropped ? "veh-word--dropped" : ""} ${word.isFiller ? "veh-word--filler" : ""} ${isActive ? "veh-word--active" : ""}`}
-                  title={`${word.id} (${(word.startMs / 1000).toFixed(2)}s-${(word.endMs / 1000).toFixed(2)}s)${word.isFiller ? " [filler]" : ""}`}
+                  title={`${word.id} · ${(word.startMs / 1000).toFixed(2)}s–${(word.endMs / 1000).toFixed(2)}s${word.isFiller ? " [filler]" : ""}`}
                   disabled={isDisabled}
                   onClick={(e) => handleWordClick(idx, e)}
                 >
                   <span>{word.punctuatedText}</span>
-                  {word.isFiller && (
-                    <span style={{ fontSize: 9, color: "#fcd34d" }}>filler</span>
-                  )}
                 </button>
                 {gap && (
                   <span
                     className={`veh-gap-chip ${gap.kind === "breath" ? "veh-gap-chip--breath" : ""}`}
+                    title={`${gap.kind} (${gap.durationMs}ms)`}
                   >
-                    {gap.kind === "breath" ? "breath" : "pause"}{" "}
-                    {(gap.durationMs / 1000).toFixed(2)}s
+                    {gap.kind === "breath" ? "breath" : "·"}{" "}
+                    {(gap.durationMs / 1000).toFixed(1)}s
                   </span>
                 )}
               </span>

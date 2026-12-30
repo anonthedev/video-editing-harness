@@ -1,6 +1,6 @@
 # Vision
 
-`video-editing-harness` is a local-first short-form video editing harness for solo creators. It lets a person bring an existing coding agent subscription (`codex`, `claude`, Cursor, Antigravity) to edit talking-head videos instead of paying a metered AI video SaaS.
+`video-editing-harness` is a local-first short-form video editing harness for solo creators. It lets a person bring an existing coding agent subscription (`codex`, `claude`, `opencode`, `antigravity`, `cursor`, `gemini`, `copilot`, `kiro`, `goose`, `amp`, `droid`, `qwen`, `cline`, `kilo`, `vibe`, `auggie`, `kimi`, `junie`, `devin`, `pi`, or any ACP-compliant agent) to edit talking-head videos instead of paying a metered AI video SaaS.
 
 ## Principles
 

@@ -1,11 +1,18 @@
-import type { AgentName, AgentTraceEvent, AgentUsage } from "@veh/agents";
 import type {
+  AgentName,
+  AgentTraceEvent,
+  AgentTransport,
+  AgentUsage,
+} from "@veh/agents";
+import type {
+  AudioMixDocument,
   BrollDocument,
   DraftPlaybackPlan,
   EdlDocument,
   FaceTrackDocument,
   HyperframesRenderMode,
   ProjectManifest,
+  SourceClipsDocument,
   TranscriptDocument,
   VersionNode,
   VersionTreeDocument,
@@ -18,6 +25,9 @@ export type StudioJobKind =
   | "render_broll"
   | "render_hyperframes"
   | "check_hyperframes"
+  | "enhance_audio"
+  | "assemble_clips"
+  | "capture_web"
   | "agent_chat";
 
 export interface ActiveStudioJob {
@@ -28,14 +38,50 @@ export interface ActiveStudioJob {
   cancellable: boolean;
 }
 
+export type StudioAssetCategory =
+  | "source"
+  | "stock"
+  | "web"
+  | "generated"
+  | "uploads"
+  | "audio";
+
 export interface StudioAssetItem {
-  category: "stock" | "web" | "generated";
+  category: StudioAssetCategory;
   fileName: string;
   relativePath: string;
   absolutePath: string;
-  kind: "video" | "image";
+  kind: "video" | "image" | "audio";
   sizeBytes: number;
+  durationMs?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  tags?: string[];
   url: string;
+}
+
+export interface StudioChatAttachment {
+  fileName: string;
+  relativePath: string;
+  absolutePath: string;
+  kind: "video" | "image" | "audio";
+  category: StudioAssetCategory;
+  durationMs?: number;
+  width?: number;
+  height?: number;
+  url: string;
+}
+
+export interface StudioChatThreadSummary {
+  id: string;
+  title: string;
+  agent: AgentName;
+  model?: string;
+  agentSessionId?: string;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface StudioCompositionSummary {
@@ -47,11 +93,15 @@ export interface StudioCompositionSummary {
 
 export interface StudioAgentAvailability {
   name: AgentName;
+  displayName: string;
+  binary: string;
+  transport: AgentTransport;
   available: boolean;
 }
 
 export interface StudioChatMessage {
   id: string;
+  threadId?: string;
   role: "user" | "assistant";
   agent?: AgentName;
   model?: string;
@@ -61,6 +111,7 @@ export interface StudioChatMessage {
   timestamp: string;
   traces: AgentTraceEvent[];
   committedVersionIds?: string[];
+  attachments?: StudioChatAttachment[];
   usage?: AgentUsage;
   error?: string;
 }
@@ -90,10 +141,16 @@ export interface StudioVersionTreeNodeInfo extends VersionNode {
 
 export interface StudioWorkspaceState {
   workspaceDir: string;
-  manifest: ProjectManifest;
-  versions: VersionTreeDocument;
+  isEmpty: boolean;
+  manifest: ProjectManifest | null;
+  versions: VersionTreeDocument | null;
   versionNodes: StudioVersionTreeNodeInfo[];
-  activeVersion: StudioVersionTreeNodeInfo;
+  activeVersion: StudioVersionTreeNodeInfo | null;
+  sources: SourceClipsDocument;
+  audioMix: AudioMixDocument | null;
+  audioProviders: {
+    elevenlabsAvailable: boolean;
+  };
   transcript: TranscriptDocument | null;
   projectedTranscript: {
     versionId: string;
@@ -113,6 +170,8 @@ export interface StudioWorkspaceState {
   agents: StudioAgentAvailability[];
   defaultAgent: AgentName;
   defaultModel?: string;
+  threads: StudioChatThreadSummary[];
+  activeThreadId: string;
   chatMessages: StudioChatMessage[];
   updatedAt: string;
 }
@@ -123,11 +182,13 @@ export type StudioSseEvent =
   | { type: "job_updated"; activeJob: ActiveStudioJob | null; timestamp: string }
   | {
       type: "agent_trace";
+      threadId?: string;
       messageId: string;
       event: AgentTraceEvent;
     }
   | {
       type: "chat_updated";
+      threadId?: string;
       message: StudioChatMessage;
     };
 

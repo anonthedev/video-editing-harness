@@ -1,23 +1,48 @@
 import type { AgentName } from "@veh/agents";
 import type {
+  AudioEnhancePreset,
+  AudioEnhanceProvider,
+  AudioEnhanceSettings,
+  AudioSfxCue,
+  BrollLayout,
+  BrollOp,
   EdlOp,
   HyperframesRenderMode,
   HyperframesTemplate,
+  SourceClipRole,
 } from "@veh/core";
 import type {
+  StudioAssetItem,
+  StudioChatAttachment,
   StudioChatMessage,
+  StudioChatThreadSummary,
   StudioCheckResult,
   StudioWorkspaceState,
 } from "../shared/types.js";
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
+export interface StockCandidateItem {
+  provider: string;
+  id: string;
+  kind: "video" | "image";
+  title?: string;
+  tags?: string[];
+  width: number;
+  height: number;
+  durationSec?: number;
+  previewUrl?: string;
+  downloadUrl: string;
+  pageUrl?: string;
+}
+
+export interface StockSearchResponse {
+  provider: string;
+  query: string;
+  kind: "video" | "image";
+  targetRatio?: number;
+  results: StockCandidateItem[];
+}
+
+async function parseApiResponse<T>(res: Response): Promise<T> {
   const text = await res.text();
   let parsed: Record<string, unknown> | null = null;
   if (text) {
@@ -37,8 +62,24 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (parsed ?? {}) as T;
 }
 
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  return parseApiResponse<T>(res);
+}
+
 export const studioApi = {
-  getState: () => requestJson<StudioWorkspaceState>("/api/state"),
+  getState: (threadId?: string) =>
+    requestJson<StudioWorkspaceState>(
+      threadId
+        ? `/api/state?threadId=${encodeURIComponent(threadId)}`
+        : "/api/state",
+    ),
 
   analyzeVideo: (force = false) =>
     requestJson<{ state: StudioWorkspaceState }>("/api/analyze", {
@@ -46,7 +87,9 @@ export const studioApi = {
       body: JSON.stringify({ force }),
     }),
 
-  trackFaces: (options: { fps?: number; force?: boolean; baseVersionId?: string } = {}) =>
+  trackFaces: (
+    options: { fps?: number; force?: boolean; baseVersionId?: string } = {},
+  ) =>
     requestJson<{ state: StudioWorkspaceState }>("/api/faces", {
       method: "POST",
       body: JSON.stringify(options),
@@ -70,11 +113,13 @@ export const studioApi = {
       body: JSON.stringify({}),
     }),
 
-  renderRoughCut: (options: {
-    baseVersionId?: string;
-    label?: string;
-    normalizeAudio?: boolean;
-  } = {}) =>
+  renderRoughCut: (
+    options: {
+      baseVersionId?: string;
+      label?: string;
+      normalizeAudio?: boolean;
+    } = {},
+  ) =>
     requestJson<{ state: StudioWorkspaceState }>("/api/render/rough-cut", {
       method: "POST",
       body: JSON.stringify(options),
@@ -97,6 +142,160 @@ export const studioApi = {
       `/api/versions/${encodeURIComponent(versionId)}`,
       { method: "DELETE" },
     ),
+
+  // --- Media Upload, Search, Multi-Clip Sources & Audio ---
+
+  uploadMediaFiles: async (
+    files: File[],
+    options: {
+      target?: "auto" | "source" | "broll" | "audio";
+      role?: SourceClipRole;
+      threadId?: string;
+    } = {},
+  ) => {
+    const form = new FormData();
+    form.append("target", options.target ?? "auto");
+    if (options.role) {
+      form.append("role", options.role);
+    }
+    if (options.threadId) {
+      form.append("threadId", options.threadId);
+    }
+    for (const file of files) {
+      form.append("files", file, file.name);
+    }
+    const res = await fetch("/api/media/upload", {
+      method: "POST",
+      body: form,
+    });
+    return parseApiResponse<{
+      uploaded: StudioChatAttachment[];
+      state: StudioWorkspaceState;
+    }>(res);
+  },
+
+  searchMediaAssets: (query: string, category?: string) => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set("q", query.trim());
+    if (category && category !== "all") params.set("category", category);
+    const qs = params.toString();
+    return requestJson<{ assets: StudioAssetItem[] }>(
+      `/api/media/assets${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  scanSources: () =>
+    requestJson<{ state: StudioWorkspaceState }>("/api/sources/scan", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+
+  reorderSources: (clipIds: string[]) =>
+    requestJson<{ state: StudioWorkspaceState }>("/api/sources/reorder", {
+      method: "POST",
+      body: JSON.stringify({ clipIds }),
+    }),
+
+  updateSource: (
+    clipId: string,
+    patch: { role?: SourceClipRole; label?: string; inMs?: number; outMs?: number },
+  ) =>
+    requestJson<{ state: StudioWorkspaceState }>(
+      `/api/sources/${encodeURIComponent(clipId)}`,
+      { method: "PATCH", body: JSON.stringify(patch) },
+    ),
+
+  removeSource: (clipId: string) =>
+    requestJson<{ state: StudioWorkspaceState }>(
+      `/api/sources/${encodeURIComponent(clipId)}`,
+      { method: "DELETE" },
+    ),
+
+  assembleClips: (
+    options: {
+      clipIds?: string[];
+      quality?: "working" | "source";
+      label?: string;
+    } = {},
+  ) =>
+    requestJson<{
+      result: { versionId: string; durationMs: number; clipIds: string[] };
+      state: StudioWorkspaceState;
+    }>("/api/sources/assemble", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+
+  searchStockBroll: (options: {
+    query: string;
+    provider?: "auto" | "pixabay" | "pexels";
+    kind?: "video" | "image";
+    layout?: BrollLayout;
+    orientation?: "any" | "vertical" | "horizontal";
+    limit?: number;
+  }) =>
+    requestJson<{ result: StockSearchResponse }>("/api/broll/search", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+
+  downloadStockBroll: (url: string, fileName?: string) =>
+    requestJson<{ state: StudioWorkspaceState }>("/api/broll/download", {
+      method: "POST",
+      body: JSON.stringify({ url, fileName }),
+    }),
+
+  captureWebBroll: (options: {
+    url: string;
+    mode?: "video" | "image";
+    durationSec?: number;
+    scrollPx?: number;
+    width?: number;
+    height?: number;
+    name?: string;
+  }) =>
+    requestJson<{ state: StudioWorkspaceState }>("/api/broll/capture-web", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+
+  applyBrollOps: (ops: BrollOp[], reason?: string) =>
+    requestJson<{ state: StudioWorkspaceState }>("/api/broll/ops", {
+      method: "POST",
+      body: JSON.stringify({ ops, reason }),
+    }),
+
+  renderBroll: (options: { baseVersionId?: string; label?: string } = {}) =>
+    requestJson<{ state: StudioWorkspaceState }>("/api/render/broll", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+
+  enhanceAudio: (options: {
+    provider?: AudioEnhanceProvider;
+    preset?: AudioEnhancePreset;
+    settings?: Partial<AudioEnhanceSettings>;
+    musicPath?: string;
+    musicVolumeDb?: number;
+    musicDucking?: boolean;
+    sfx?: AudioSfxCue[];
+    baseVersionId?: string;
+    label?: string;
+  }) =>
+    requestJson<{
+      result: {
+        versionId?: string;
+        providerUsed: "elevenlabs" | "local";
+        preset: string;
+        durationMs: number;
+      };
+      state: StudioWorkspaceState;
+    }>("/api/audio/enhance", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+
+  // --- HyperFrames ---
 
   initHyperframes: (options: {
     name?: string;
@@ -130,6 +329,25 @@ export const studioApi = {
       },
     ),
 
+  readHyperframesFile: (name: string, filePath: string) =>
+    requestJson<{
+      compositionName: string;
+      filePath: string;
+      content: string;
+    }>(
+      `/api/hf/${encodeURIComponent(name)}/file?path=${encodeURIComponent(filePath)}`,
+    ),
+
+  writeHyperframesFile: (name: string, filePath: string, content: string) =>
+    requestJson<{
+      compositionName: string;
+      filePath: string;
+      bytes: number;
+    }>(`/api/hf/${encodeURIComponent(name)}/file`, {
+      method: "PUT",
+      body: JSON.stringify({ path: filePath, content }),
+    }),
+
   renderHyperframes: (
     name: string,
     options: {
@@ -148,12 +366,35 @@ export const studioApi = {
       },
     ),
 
+  // --- Chat Threads & Agent ---
+
+  createThread: (options: {
+    title?: string;
+    agent?: AgentName;
+    model?: string;
+  } = {}) =>
+    requestJson<{
+      thread: StudioChatThreadSummary;
+      state: StudioWorkspaceState;
+    }>("/api/chat/threads", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+
+  deleteThread: (threadId: string) =>
+    requestJson<{ deleted: boolean; state: StudioWorkspaceState }>(
+      `/api/chat/threads/${encodeURIComponent(threadId)}`,
+      { method: "DELETE" },
+    ),
+
   sendAgentChat: (options: {
     prompt: string;
     agent: AgentName;
     model?: string;
+    threadId?: string;
     baseVersionId?: string;
     label?: string;
+    attachments?: StudioChatAttachment[];
   }) =>
     requestJson<{ message: StudioChatMessage; state: StudioWorkspaceState }>(
       "/api/agent/chat",

@@ -10,3 +10,5 @@ export * from "./broll.js";
 export * from "./pipeline.js";
 export * from "./versions.js";
 export * from "./hyperframes.js";
+export * from "./audio.js";
+export * from "./multiclip.js";

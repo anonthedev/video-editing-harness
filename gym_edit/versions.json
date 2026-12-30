@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "nextId": 4,
+  "headId": "v3",
+  "nodes": [
+    {
+      "id": "v0",
+      "parentId": null,
+      "createdAt": "2026-12-30T10:36:52.704Z",
+      "kind": "source",
+      "reason": "Original source footage",
+      "videoPath": "/home/anonthedev/CS/Projects/video-editing-harness/gym_edit/sources/zercer_140kg.mp4",
+      "metadata": {
+        "durationMs": 25064,
+        "width": 478,
+        "height": 850,
+        "fps": 29.662,
+        "hasAudio": true
+      },
+      "stateFiles": [],
+      "transcriptAligned": true
+    },
+    {
+      "id": "v1",
+      "parentId": "v0",
+      "createdAt": "2026-12-30T10:38:45.435Z",
+      "kind": "custom",
+      "label": "Cool steel gym grade",
+      "reason": "Cool shadows, deeper blacks, brighter midtones and subtle sharpening. Original audio copied.",
+      "prompt": "make the temprature a bit cold and make it look like an awesome gym video better contrast and exposure and everything. do not change anything with the audio",
+      "videoPath": "versions/v1/output.mp4",
+      "metadata": {
+        "durationMs": 25064,
+        "width": 478,
+        "height": 850,
+        "fps": 29.599,
+        "hasAudio": true
+      },
+      "stateFiles": [],
+      "transcriptAligned": true
+    },
+    {
+      "id": "v2",
+      "parentId": "v1",
+      "createdAt": "2026-12-30T10:40:57.829Z",
+      "kind": "custom",
+      "label": "Darker cool steel",
+      "reason": "Darkened midtones and softened highlights from v1. Audio copied unchanged.",
+      "prompt": "make it darker",
+      "videoPath": "versions/v2/output.mp4",
+      "metadata": {
+        "durationMs": 25064,
+        "width": 478,
+        "height": 850,
+        "fps": 30,
+        "hasAudio": true
+      },
+      "stateFiles": [],
+      "transcriptAligned": true
+    },
+    {
+      "id": "v3",
+      "parentId": "v2",
+      "createdAt": "2026-12-30T10:43:25.582Z",
+      "kind": "custom",
+      "label": "Soft vignette and fine grain",
+      "reason": "Controlled highlights, soft vignette and subtle film grain. Audio copied unchanged.",
+      "prompt": "do the soft vignette, subtle film grain, highlight control",
+      "videoPath": "versions/v3/output.mp4",
+      "metadata": {
+        "durationMs": 25064,
+        "width": 478,
+        "height": 850,
+        "fps": 30,
+        "hasAudio": true
+      },
+      "stateFiles": [],
+      "transcriptAligned": true
+    }
+  ]
+}

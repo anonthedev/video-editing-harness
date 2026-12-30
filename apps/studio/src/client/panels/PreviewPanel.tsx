@@ -1,5 +1,4 @@
 import type { HyperframesPlayer } from "@hyperframes/player";
-import { Button } from "@hyperframes/studio/ui";
 import {
   computeCompanionAudioSync,
   mapDraftTimeToSourceMs,
@@ -7,6 +6,17 @@ import {
 } from "@veh/core/studio";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { studioApi } from "../api.js";
+import {
+  CopyIcon,
+  FaceIcon,
+  FolderIcon,
+  FrameIcon,
+  PauseIcon,
+  PlayIcon,
+  ScissorsIcon,
+  SparklesIcon,
+  UploadIcon,
+} from "../components/Icons.js";
 import { useStudioStore } from "../store.js";
 
 function formatClock(ms: number): string {
@@ -38,12 +48,15 @@ export function PreviewPanel() {
   const setBranchBaseVersionId = useStudioStore((s) => s.setBranchBaseVersionId);
   const applyServerState = useStudioStore((s) => s.applyServerState);
   const setToast = useStudioStore((s) => s.setToast);
+  const requestChatPrompt = useStudioStore((s) => s.requestChatPrompt);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hfPlayerRef = useRef<HyperframesPlayer | null>(null);
   const hfAudioRef = useRef<HTMLAudioElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   const draftPlan = state?.draftPlan ?? null;
   const activeVersion = state?.activeVersion ?? null;
@@ -53,21 +66,30 @@ export function PreviewPanel() {
     if (previewMode === "draft" && draftPlan) {
       return draftPlan.totalDraftDurationMs;
     }
-    return activeVersion?.metadata.durationMs ?? state?.manifest.metadata.durationMs ?? 0;
-  }, [previewMode, draftPlan, activeVersion, state?.manifest.metadata.durationMs]);
+    return (
+      activeVersion?.metadata.durationMs ??
+      state?.manifest?.metadata.durationMs ??
+      0
+    );
+  }, [
+    previewMode,
+    draftPlan,
+    activeVersion,
+    state?.manifest?.metadata.durationMs,
+  ]);
 
   const stageWidth =
     previewMode === "draft"
-      ? (state?.manifest.metadata.width ?? activeVersion?.metadata.width ?? 1080)
-      : (activeVersion?.metadata.width ?? state?.manifest.metadata.width ?? 1080);
+      ? (state?.manifest?.metadata.width ?? activeVersion?.metadata.width ?? 1080)
+      : (activeVersion?.metadata.width ?? state?.manifest?.metadata.width ?? 1080);
   const stageHeight =
     previewMode === "draft"
-      ? (state?.manifest.metadata.height ?? activeVersion?.metadata.height ?? 1920)
-      : (activeVersion?.metadata.height ?? state?.manifest.metadata.height ?? 1920);
+      ? (state?.manifest?.metadata.height ?? activeVersion?.metadata.height ?? 1920)
+      : (activeVersion?.metadata.height ?? state?.manifest?.metadata.height ?? 1920);
   const isPortraitStage = stageHeight >= stageWidth;
 
   const videoSrc = useMemo(() => {
-    if (!state) {
+    if (!state || state.isEmpty) {
       return "";
     }
     if (previewMode === "draft") {
@@ -91,9 +113,6 @@ export function PreviewPanel() {
     return `/api/compositions/${encodeURIComponent(selectedComposition)}/preview/media/base.mp4?rev=${hfPreviewRevision}`;
   }, [selectedComposition, hfPreviewRevision]);
 
-  // Sync companion base audio track to <hyperframes-player> when the loaded
-  // composition has no unmuted audio of its own (e.g. muted pip #base-video or
-  // transparent overlay compositions).
   useEffect(() => {
     if (previewMode !== "hyperframes" || !selectedComposition) {
       const audio = hfAudioRef.current;
@@ -142,7 +161,7 @@ export function PreviewPanel() {
           audio.playbackRate = player.playbackRate;
         }
       } catch {
-        // Ignore before player is fully initialized.
+        // Ignore before player is initialized.
       }
     };
 
@@ -222,7 +241,6 @@ export function PreviewPanel() {
     };
   }, [previewMode, selectedComposition, hfPreviewRevision, setIsPlaying, setPlayheadMs]);
 
-  // Apply playbackRate to active media element.
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRate;
@@ -231,12 +249,11 @@ export function PreviewPanel() {
       try {
         hfPlayerRef.current.playbackRate = playbackRate;
       } catch {
-        // Ignore if player is not yet initialized.
+        // Ignore before player init.
       }
     }
   }, [playbackRate, previewMode]);
 
-  // Handle seek requests from transcript, timeline, or B-roll clicks.
   useEffect(() => {
     if (!seekRequest) {
       return;
@@ -264,7 +281,6 @@ export function PreviewPanel() {
     }
   }, [seekRequest, previewMode, draftPlan]);
 
-  // Global Spacebar toggle event dispatched from App.tsx.
   useEffect(() => {
     const onTogglePlay = () => {
       if (previewMode === "hyperframes") {
@@ -308,7 +324,6 @@ export function PreviewPanel() {
     return () => window.removeEventListener("veh:toggle-play", onTogglePlay);
   }, [previewMode, draftPlan, setIsPlaying]);
 
-  // Smooth rAF skip-playback driver for Draft EDL mode & playhead sync.
   useEffect(() => {
     if (previewMode === "hyperframes") {
       return;
@@ -349,7 +364,6 @@ export function PreviewPanel() {
     };
   }, [previewMode, draftPlan, isPlaying, setPlayheadMs]);
 
-  // Current face frame lookup for Face boxes overlay.
   const activeFaces = useMemo(() => {
     if (!showFaceBoxes || !state?.faces || state.faces.frames.length === 0) {
       return [];
@@ -393,6 +407,30 @@ export function PreviewPanel() {
     }
   };
 
+  const handleUploadSources = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) {
+      return;
+    }
+    setPanelError(null);
+    setBusy(true);
+    try {
+      const res = await studioApi.uploadMediaFiles(files, {
+        target: "source",
+        threadId: state?.activeThreadId,
+      });
+      applyServerState(res.state, { preferCommitted: true });
+      setToast({
+        kind: "success",
+        text: `Added ${res.uploaded.length} source file${res.uploaded.length === 1 ? "" : "s"}.`,
+      });
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleTrackFaces = async () => {
     setPanelError(null);
     setBusy(true);
@@ -420,7 +458,7 @@ export function PreviewPanel() {
       setBranchBaseVersionId(null);
       setToast({
         kind: "success",
-        text: `Committed ${res.state.activeVersion.id} (rough-cut).`,
+        text: `Committed ${res.state.activeVersion?.id ?? "new version"} (rough-cut).`,
       });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -437,6 +475,103 @@ export function PreviewPanel() {
     );
   }
 
+  // Folder-first empty project dropzone
+  if (state.isEmpty) {
+    const sourcesFolder = `${state.workspaceDir.replace(/\/+$/, "")}/sources`;
+    return (
+      <div className="veh-panel">
+        <div className="veh-stage-wrap">
+          <div
+            className={`veh-empty-dropzone ${dragOver ? "veh-empty-dropzone--active" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              if (e.dataTransfer.files?.length) {
+                void handleUploadSources(e.dataTransfer.files);
+              }
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="video/*,audio/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                if (e.target.files?.length) {
+                  void handleUploadSources(e.target.files);
+                  e.target.value = "";
+                }
+              }}
+            />
+
+            <div className="veh-empty-dropzone-icon">
+              <UploadIcon size={22} />
+            </div>
+            <h2 className="veh-empty-dropzone-title">
+              Drop source videos to begin
+            </h2>
+            <p className="veh-empty-dropzone-sub">
+              Drag one or more video takes here, attach them directly in Agent
+              Chat, or copy files into the folder below — Studio detects them
+              live.
+            </p>
+
+            {panelError && (
+              <div className="veh-error-banner" style={{ maxWidth: 420 }}>
+                {panelError}
+              </div>
+            )}
+
+            <div className="veh-empty-dropzone-actions">
+              <button
+                type="button"
+                className="veh-btn veh-btn--primary"
+                disabled={isJobBusy}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <UploadIcon size={13} />
+                <span>{busy ? "Uploading…" : "Choose source videos"}</span>
+              </button>
+              <button
+                type="button"
+                className="veh-btn"
+                disabled={isJobBusy}
+                onClick={() =>
+                  requestChatPrompt(
+                    "List the source clips in this project, assemble them into one clean timeline, remove filler words and pauses, and clean up background voices.",
+                  )
+                }
+              >
+                <SparklesIcon size={13} />
+                <span>Ask Agent</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="veh-folder-copy-pill"
+              title="Click to copy sources folder path"
+              onClick={() => {
+                void navigator.clipboard?.writeText(sourcesFolder);
+                setToast({ kind: "info", text: "Copied sources/ path." });
+              }}
+            >
+              <FolderIcon size={12} />
+              <span className="veh-mono">{sourcesFolder}</span>
+              <CopyIcon size={11} />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const playheadPct =
     totalDurationMs > 0
       ? Math.max(0, Math.min(100, (playheadMs / totalDurationMs) * 100))
@@ -445,61 +580,63 @@ export function PreviewPanel() {
   return (
     <div className="veh-panel">
       <div className="veh-panel-toolbar">
-        <Button
-          size="sm"
-          variant={previewMode === "committed" ? "primary" : "secondary"}
-          onClick={() => setPreviewMode("committed", true)}
-        >
-          Committed version
-        </Button>
-        <Button
-          size="sm"
-          variant={previewMode === "draft" ? "primary" : "secondary"}
-          disabled={!draftPlan}
-          onClick={() => setPreviewMode("draft", true)}
-        >
-          Draft EDL
-        </Button>
-        <Button
-          size="sm"
-          variant={previewMode === "hyperframes" ? "primary" : "secondary"}
-          disabled={!selectedComposition}
-          onClick={() => setPreviewMode("hyperframes", true)}
-        >
-          HyperFrames live
-        </Button>
+        <div className="veh-segmented" role="group" aria-label="Preview mode">
+          <button
+            type="button"
+            className={`veh-seg-btn ${previewMode === "committed" ? "veh-seg-btn--active" : ""}`}
+            onClick={() => setPreviewMode("committed", true)}
+          >
+            Committed
+          </button>
+          <button
+            type="button"
+            className={`veh-seg-btn ${previewMode === "draft" ? "veh-seg-btn--active" : ""}`}
+            disabled={!draftPlan}
+            onClick={() => setPreviewMode("draft", true)}
+          >
+            Draft EDL
+          </button>
+          <button
+            type="button"
+            className={`veh-seg-btn ${previewMode === "hyperframes" ? "veh-seg-btn--active" : ""}`}
+            disabled={!selectedComposition}
+            onClick={() => setPreviewMode("hyperframes", true)}
+          >
+            Motion live
+          </button>
+        </div>
 
         <div className="veh-spacer" />
 
         {state.isEdlDirty && (
-          <>
-            <span className="veh-pill veh-pill--amber">
-              Unrendered EDL changes
-            </span>
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={isJobBusy}
-              onClick={handleRenderRoughCut}
-            >
-              Render rough cut
-            </Button>
-          </>
+          <button
+            type="button"
+            className="veh-btn veh-btn--primary veh-btn--sm"
+            disabled={isJobBusy}
+            onClick={handleRenderRoughCut}
+          >
+            <ScissorsIcon size={12} />
+            <span>Render cuts</span>
+          </button>
         )}
 
         <button
           type="button"
           className={`veh-btn veh-btn--sm ${showSafeZones ? "veh-btn--active" : ""}`}
           onClick={() => setShowSafeZones(!showSafeZones)}
+          title="Toggle 9:16 Reels/TikTok/Shorts safe-zone guides"
         >
-          Safe zones
+          <FrameIcon size={12} />
+          <span>Safe zones</span>
         </button>
         <button
           type="button"
           className={`veh-btn veh-btn--sm ${showFaceBoxes ? "veh-btn--active" : ""}`}
           onClick={() => setShowFaceBoxes(!showFaceBoxes)}
+          title="Toggle detected speaker face bounding boxes"
         >
-          Face boxes
+          <FaceIcon size={12} />
+          <span>Faces</span>
         </button>
       </div>
 
@@ -512,15 +649,15 @@ export function PreviewPanel() {
       {showFaceBoxes && !state.faces && (
         <div style={{ padding: "8px 10px 0" }}>
           <div className="veh-info-banner">
-            <span>No face track yet</span>
-            <Button
-              size="sm"
-              variant="primary"
+            <span>No face track cached yet</span>
+            <button
+              type="button"
+              className="veh-btn veh-btn--primary veh-btn--xs"
               disabled={isJobBusy}
               onClick={handleTrackFaces}
             >
-              Track faces
-            </Button>
+              Track faces offline
+            </button>
           </div>
         </div>
       )}
@@ -655,31 +792,35 @@ export function PreviewPanel() {
       {previewMode !== "hyperframes" && (
         <div className="veh-transport">
           <div className="veh-transport-row">
-            <Button size="sm" variant="primary" onClick={handleTogglePlay}>
-              {isPlaying ? "Pause" : "Play"}
-            </Button>
-            <span className="veh-mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-              {formatClock(playheadMs)} / {formatClock(totalDurationMs)}
+            <button
+              type="button"
+              className="veh-play-btn"
+              onClick={handleTogglePlay}
+              title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+            >
+              {isPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
+            </button>
+            <span className="veh-timecode">
+              {formatClock(playheadMs)}
+              <span className="veh-muted"> / {formatClock(totalDurationMs)}</span>
             </span>
             {previewMode === "draft" && draftPlan && draftPlan.savedMs > 0 && (
               <span className="veh-pill veh-pill--emerald">
-                Draft saves {(draftPlan.savedMs / 1000).toFixed(1)}s ({draftPlan.savedPercent}%)
+                -{(draftPlan.savedMs / 1000).toFixed(1)}s ({draftPlan.savedPercent}%)
               </span>
             )}
             <div className="veh-spacer" />
-            <label className="veh-muted" style={{ fontSize: 11 }}>
-              Speed
-            </label>
             <select
-              className="veh-select"
+              className="veh-select veh-select--compact"
+              aria-label="Playback speed"
               value={String(playbackRate)}
               onChange={(e) => setPlaybackRate(Number(e.target.value))}
             >
-              <option value="0.75">0.75x</option>
-              <option value="1">1x</option>
-              <option value="1.25">1.25x</option>
-              <option value="1.5">1.5x</option>
-              <option value="2">2x</option>
+              <option value="0.75">0.75×</option>
+              <option value="1">1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
             </select>
           </div>
 
@@ -693,6 +834,11 @@ export function PreviewPanel() {
             aria-valuenow={Math.round(playheadMs)}
             tabIndex={0}
           >
+            <div
+              className="veh-timeline-progress"
+              style={{ width: `${playheadPct}%` }}
+            />
+
             {previewMode === "draft" &&
               draftPlan &&
               totalDurationMs > 0 &&

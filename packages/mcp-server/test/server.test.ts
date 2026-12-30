@@ -232,17 +232,21 @@ describe("MCP server tool surface", () => {
     const listed = await client.listTools();
     const names = listed.tools.map((t) => t.name).sort();
     expect(names).toEqual([
+      "add_source_clip",
       "analyze_video",
       "apply_broll_ops",
       "apply_edl_ops",
+      "assemble_clips",
       "capture_web_broll",
       "check_hyperframes",
       "download_stock_broll",
+      "enhance_audio",
       "get_broll_plan",
       "get_edl",
       "get_transcript",
       "get_version",
       "init_hyperframes_composition",
+      "list_source_clips",
       "list_versions",
       "read_hyperframes_file",
       "reframe_video",

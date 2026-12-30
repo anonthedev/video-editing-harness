@@ -7,12 +7,15 @@ import { fileURLToPath } from "node:url";
 import { getRequestListener } from "@hono/node-server";
 import { getMimeType } from "@hyperframes/studio-server";
 import type { AgentName } from "@veh/agents";
-import { readProjectManifest } from "@veh/core";
+import { readProjectManifest, workspacePaths } from "@veh/core";
 import {
   assertHyperframesNodeVersion,
+  classifyMediaExtension,
   ensureProjectWorkspace,
   ensureVersionTree,
+  initProjectFolder,
   resolveHyperframesNodeBin,
+  scanWorkspaceSources,
 } from "@veh/media";
 import { Hono } from "hono";
 import open from "open";
@@ -78,24 +81,41 @@ async function resolveTargetWorkspace(
   workspaceOverride?: string,
 ): Promise<string> {
   const abs = path.resolve(targetPath);
+
   if (!existsSync(abs)) {
-    throw new Error(`Input video or workspace not found: ${abs}`);
+    // Missing explicit media file -> fail fast with clear error.
+    if (classifyMediaExtension(abs) !== null) {
+      throw new Error(`Input video or workspace not found: ${abs}`);
+    }
+    // Folder-first initialization: create a new empty project workspace folder.
+    const init = await initProjectFolder({ folderPath: abs });
+    return init.workspaceDir;
   }
+
   const st = statSync(abs);
   if (st.isDirectory()) {
-    const manifest = await readProjectManifest(abs);
-    await ensureProjectWorkspace({
-      videoPath: manifest.sourcePath,
-      workspaceDir: abs,
-    });
-    await ensureVersionTree(abs);
-    return abs;
+    const paths = workspacePaths(abs);
+    if (existsSync(paths.projectJson)) {
+      const manifest = await readProjectManifest(abs);
+      await ensureProjectWorkspace({
+        videoPath: manifest.sourcePath,
+        workspaceDir: abs,
+      });
+      await ensureVersionTree(abs);
+      await scanWorkspaceSources(abs);
+      return abs;
+    }
+    // Existing directory with no project.json yet (empty or containing raw videos).
+    const init = await initProjectFolder({ folderPath: abs });
+    return init.workspaceDir;
   }
+
   const ws = await ensureProjectWorkspace({
     videoPath: abs,
     workspaceDir: workspaceOverride,
   });
   await ensureVersionTree(ws.workspaceDir);
+  await scanWorkspaceSources(ws.workspaceDir);
   return ws.workspaceDir;
 }
 

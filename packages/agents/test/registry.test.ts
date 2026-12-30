@@ -1,11 +1,29 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  AcpAgentAdapter,
+  AmpAdapter,
   assertAgentAvailable,
   buildAgentEditPrompt,
+  buildGooseExtensionCommand,
   ClaudeAdapter,
   CodexAdapter,
+  CursorAdapter,
+  extractAcpUsage,
   getAgentAdapter,
+  GooseAdapter,
+  listAgentInfo,
+  listSupportedAgents,
+  parseAmpJsonLine,
+  parseClaudeJsonLine,
   parseCodexJsonLine,
+  parseCursorJsonLine,
+  parseCustomAcpAgentSpec,
+  parseGooseJsonLine,
+  resolveDefaultAgent,
+  selectAcpPermissionOption,
 } from "../src/index.js";
 
 describe("agent adapter registry, tracing, and availability", () => {
@@ -81,6 +99,18 @@ describe("agent adapter registry, tracing, and availability", () => {
     expect(codexArgs).toContain(
       'mcp_servers.veh.tools.render_hyperframes.approval_mode="approve"',
     );
+    expect(codexArgs).toContain(
+      'mcp_servers.veh.tools.enhance_audio.approval_mode="approve"',
+    );
+    expect(codexArgs).toContain(
+      'mcp_servers.veh.tools.list_source_clips.approval_mode="approve"',
+    );
+    expect(codexArgs).toContain(
+      'mcp_servers.veh.tools.add_source_clip.approval_mode="approve"',
+    );
+    expect(codexArgs).toContain(
+      'mcp_servers.veh.tools.assemble_clips.approval_mode="approve"',
+    );
 
     const claudeArgs = (claude as ClaudeAdapter).buildArgs(
       {
@@ -95,6 +125,9 @@ describe("agent adapter registry, tracing, and availability", () => {
     );
     expect(claudeArgs).toContain("--mcp-config");
     expect(claudeArgs).toContain("--allowedTools");
+    expect(claudeArgs).toContain("--output-format");
+    expect(claudeArgs).toContain("stream-json");
+    expect(claudeArgs).toContain("--verbose");
     const allowedIdx = claudeArgs.indexOf("--allowedTools");
     expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__run_ffmpeg");
     expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__run_ffprobe");
@@ -121,6 +154,55 @@ describe("agent adapter registry, tracing, and availability", () => {
     );
     expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__check_hyperframes");
     expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__render_hyperframes");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__enhance_audio");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__list_source_clips");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__add_source_clip");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__assemble_clips");
+
+    const claudeResumeArgs = (claude as ClaudeAdapter).buildArgs(
+      {
+        workspaceDir: "/tmp/demo.veh",
+        videoPath: "/tmp/demo.mp4",
+        userPrompt: "Make it punchier",
+        resumeSessionId: "sess-42",
+        mcpServerCommand: "/usr/bin/node",
+        mcpServerArgs: ["/app/cli.js", "mcp"],
+      },
+      "/tmp/demo.veh/.cache/claude-mcp.json",
+      "Make it punchier",
+    );
+    expect(claudeResumeArgs).toContain("--resume");
+    expect(claudeResumeArgs).toContain("sess-42");
+
+    const emptyPrompt = buildAgentEditPrompt({
+      workspaceDir: "/tmp/new-proj",
+      videoPath: "",
+      userPrompt: "Stitch these takes",
+      isEmptyProject: true,
+      sourceClipCount: 2,
+      attachedFiles: [
+        { path: "/tmp/new-proj/sources/take1.mp4", kind: "video", durationMs: 5000 },
+      ],
+      conversationHistory: [
+        { role: "user", text: "Hi" },
+        { role: "assistant", text: "Ready to edit." },
+      ],
+    });
+    expect(emptyPrompt).toContain("empty folder");
+    expect(emptyPrompt).toContain("take1.mp4");
+    expect(emptyPrompt).toContain("Recent conversation history");
+    expect(emptyPrompt).toContain("enhance_audio");
+    expect(emptyPrompt).toContain("assemble_clips");
+
+    const resumePrompt = buildAgentEditPrompt({
+      workspaceDir: "/tmp/demo.veh",
+      videoPath: "/tmp/demo.mp4",
+      userPrompt: "Brighter captions",
+      activeVersionId: "v2",
+      isNativeResume: true,
+    });
+    expect(resumePrompt).toContain("User follow-up: Brighter captions");
+    expect(resumePrompt).not.toContain("Workflow:");
 
     const prompt = buildAgentEditPrompt({
       workspaceDir: "/tmp/demo.veh",
@@ -154,7 +236,184 @@ describe("agent adapter registry, tracing, and availability", () => {
     expect(prompt).toContain("NEVER modify or overwrite any source video files");
   });
 
-  it("parses Codex JSONL trace events including MCP tool calls and token usage", () => {
+  it("resolves all built-in coding agents, aliases, and custom ACP commands", () => {
+    const supported = listSupportedAgents();
+    expect(supported).toEqual([
+      "codex",
+      "claude",
+      "opencode",
+      "antigravity",
+      "cursor",
+      "gemini",
+      "copilot",
+      "kiro",
+      "goose",
+      "amp",
+      "droid",
+      "qwen",
+      "cline",
+      "kilo",
+      "vibe",
+      "auggie",
+      "kimi",
+      "junie",
+      "devin",
+      "pi",
+    ]);
+
+    for (const name of supported) {
+      const adapter = getAgentAdapter(name);
+      expect(adapter.name).toBe(name);
+      expect(adapter.displayName).toBeTruthy();
+      expect(adapter.binary).toBeTruthy();
+    }
+
+    // Native CLI adapters
+    const cursor = getAgentAdapter("cursor");
+    expect(cursor).toBeInstanceOf(CursorAdapter);
+    expect(cursor.displayName).toBe("Cursor (Grok Build)");
+    expect(getAgentAdapter("cursor-agent")).toBeInstanceOf(CursorAdapter);
+    expect(getAgentAdapter("grok-build")).toBeInstanceOf(CursorAdapter);
+    expect(getAgentAdapter("amp")).toBeInstanceOf(AmpAdapter);
+    expect(getAgentAdapter("goose")).toBeInstanceOf(GooseAdapter);
+    expect(getAgentAdapter("claude-code")).toBeInstanceOf(ClaudeAdapter);
+
+    // ACP adapters & aliases
+    expect(getAgentAdapter("opencode")).toBeInstanceOf(AcpAgentAdapter);
+    expect(getAgentAdapter("antigravity")).toBeInstanceOf(AcpAgentAdapter);
+    expect(getAgentAdapter("agy").name).toBe("antigravity");
+    expect(getAgentAdapter("gemini-cli").name).toBe("gemini");
+    expect(getAgentAdapter("github-copilot").name).toBe("copilot");
+    expect(getAgentAdapter("kiro-cli").name).toBe("kiro");
+    expect(getAgentAdapter("factory").name).toBe("droid");
+    expect(getAgentAdapter("factory-droid").name).toBe("droid");
+    expect(getAgentAdapter("qwen-code").name).toBe("qwen");
+    expect(getAgentAdapter("kilocode").name).toBe("kilo");
+    expect(getAgentAdapter("mistral-vibe").name).toBe("vibe");
+    expect(getAgentAdapter("augment").name).toBe("auggie");
+    expect(getAgentAdapter("kimi-code").name).toBe("kimi");
+    expect(getAgentAdapter("pi-acp").name).toBe("pi");
+
+    // Check CLI arg builders for cursor, amp, goose, and ACP profiles
+    const baseInput = {
+      workspaceDir: "/tmp/demo.veh",
+      videoPath: "/tmp/demo.mp4",
+      userPrompt: "Tighten pauses",
+      model: "fast-model",
+      mcpServerCommand: "/usr/bin/node",
+      mcpServerArgs: ["/app/cli.js", "mcp", "--workspace", "/tmp/my video.veh"],
+    };
+
+    const cursorArgs = (getAgentAdapter("cursor") as CursorAdapter).buildArgs(
+      baseInput,
+      "Edit video",
+    );
+    expect(cursorArgs).toContain("--print");
+    expect(cursorArgs).toContain("stream-json");
+    expect(cursorArgs).toContain("--approve-mcps");
+    expect(cursorArgs).toContain("--trust");
+    expect(cursorArgs).toContain("--force");
+    expect(cursorArgs).toContain("--model");
+    expect(cursorArgs).toContain("fast-model");
+
+    const ampArgs = (getAgentAdapter("amp") as AmpAdapter).buildArgs(
+      baseInput,
+      "Edit video",
+    );
+    expect(ampArgs).toContain("--dangerously-allow-all");
+    expect(ampArgs).toContain("--stream-json");
+    expect(ampArgs).toContain("--mcp-config");
+    expect(ampArgs).toContain("--model");
+    expect(ampArgs).toContain("-x");
+
+    const gooseArgs = (getAgentAdapter("goose") as GooseAdapter).buildArgs(
+      baseInput,
+      "/tmp/demo.veh/.cache/goose-prompt.md",
+    );
+    expect(gooseArgs).toContain("run");
+    expect(gooseArgs).toContain("--no-session");
+    expect(gooseArgs).toContain("--with-extension");
+    expect(gooseArgs).toContain("stream-json");
+    expect(
+      buildGooseExtensionCommand("/usr/bin/node", [
+        "/app/cli.js",
+        "mcp",
+        "--workspace",
+        "/tmp/my video.veh",
+      ]),
+    ).toBe('/usr/bin/node /app/cli.js mcp --workspace "/tmp/my video.veh"');
+
+    const agyArgs = (getAgentAdapter("antigravity") as AcpAgentAdapter).buildArgs(
+      baseInput,
+    );
+    expect(agyArgs).toEqual(["acp", "--dangerously-skip-permissions"]);
+
+    const copilotArgs = (getAgentAdapter("copilot") as AcpAgentAdapter).buildArgs(
+      baseInput,
+    );
+    expect(copilotArgs).toEqual([
+      "--acp",
+      "--stdio",
+      "--allow-all",
+      "--model",
+      "fast-model",
+    ]);
+
+    const auggieArgs = (getAgentAdapter("auggie") as AcpAgentAdapter).buildArgs(
+      baseInput,
+      "/tmp/demo.veh/.cache/auggie-mcp-config.json",
+    );
+    expect(auggieArgs).toEqual([
+      "--acp",
+      "--mcp-config",
+      "/tmp/demo.veh/.cache/auggie-mcp-config.json",
+    ]);
+
+    // Custom ACP agent spec parsing
+    const customSpec = parseCustomAcpAgentSpec(
+      'acp:my-custom-cli --acp --profile "video edit"',
+    );
+    expect(customSpec).toEqual({
+      name: 'acp:my-custom-cli --acp --profile "video edit"',
+      command: "my-custom-cli",
+      args: ["--acp", "--profile", "video edit"],
+    });
+    const customAdapter = getAgentAdapter("acp:my-custom-cli --acp");
+    expect(customAdapter).toBeInstanceOf(AcpAgentAdapter);
+    expect(customAdapter.binary).toBe("my-custom-cli");
+    expect(customAdapter.transport).toBe("acp");
+    expect(() => getAgentAdapter("acp:")).toThrow(/requires a command/);
+    expect(() => getAgentAdapter('acp:foo "unterminated')).toThrow(
+      /Unterminated quote/,
+    );
+  });
+
+  it("auto-detects installed default agent and lists availability from PATH", () => {
+    const tmpBin = mkdtempSync(path.join(os.tmpdir(), "veh-agent-path-"));
+    try {
+      const opencodeBin = path.join(tmpBin, "opencode");
+      const agyBin = path.join(tmpBin, "agy");
+      writeFileSync(opencodeBin, "#!/bin/sh\nexit 0\n");
+      writeFileSync(agyBin, "#!/bin/sh\nexit 0\n");
+      chmodSync(opencodeBin, 0o755);
+      chmodSync(agyBin, 0o755);
+
+      expect(resolveDefaultAgent(tmpBin)).toBe("opencode");
+      expect(resolveDefaultAgent("")).toBe("codex");
+
+      const infos = listAgentInfo(tmpBin);
+      expect(infos.find((i) => i.name === "opencode")?.available).toBe(true);
+      expect(infos.find((i) => i.name === "antigravity")?.available).toBe(true);
+      expect(infos.find((i) => i.name === "antigravity")?.resolvedPath).toBe(
+        agyBin,
+      );
+      expect(infos.find((i) => i.name === "codex")?.available).toBe(false);
+    } finally {
+      rmSync(tmpBin, { recursive: true, force: true });
+    }
+  });
+
+  it("parses Codex, Claude, Cursor, Amp, Goose, and ACP traces & usage", () => {
     const started = parseCodexJsonLine(
       JSON.stringify({ type: "thread.started", thread_id: "thr-123" }),
     );
@@ -192,6 +451,129 @@ describe("agent adapter registry, tracing, and availability", () => {
       outputTokens: 150,
       reasoningOutputTokens: 40,
     });
+
+    // Claude / Amp stream-json parsing
+    const toolMap = new Map<string, string>();
+    const claudeAssistant = parseClaudeJsonLine(
+      JSON.stringify({
+        type: "assistant",
+        session_id: "cl-1",
+        message: {
+          model: "claude-sonnet-4-5",
+          content: [
+            { type: "thinking", thinking: "Inspecting transcript first." },
+            {
+              type: "tool_use",
+              id: "tu_1",
+              name: "mcp__veh__get_transcript",
+              input: { workspaceDir: "/tmp/demo.veh" },
+            },
+          ],
+        },
+      }),
+      toolMap,
+    );
+    expect(claudeAssistant.threadId).toBe("cl-1");
+    expect(claudeAssistant.model).toBe("claude-sonnet-4-5");
+    expect(claudeAssistant.events.map((e) => e.kind)).toEqual([
+      "reasoning",
+      "tool_start",
+    ]);
+
+    const claudeToolEnd = parseClaudeJsonLine(
+      JSON.stringify({
+        type: "user",
+        message: {
+          content: [{ type: "tool_result", tool_use_id: "tu_1", is_error: false }],
+        },
+      }),
+      toolMap,
+    );
+    expect(claudeToolEnd.events[0]!.kind).toBe("tool_end");
+    expect(claudeToolEnd.events[0]!.summary).toContain("mcp__veh__get_transcript");
+
+    const ampResult = parseAmpJsonLine(
+      JSON.stringify({
+        type: "result",
+        result: "Cut 4 fillers.",
+        usage: { input_tokens: 2000, output_tokens: 90 },
+      }),
+    );
+    expect(ampResult.finalResult).toBe("Cut 4 fillers.");
+    expect(ampResult.usage).toEqual({ inputTokens: 2000, outputTokens: 90 });
+
+    // Cursor stream-json parsing
+    const cursorTool = parseCursorJsonLine(
+      JSON.stringify({
+        type: "tool_call",
+        subtype: "started",
+        tool_call: {
+          mcpToolCall: {
+            args: { toolName: "render_rough_cut", args: { workspaceDir: "/tmp/demo.veh" } },
+          },
+        },
+      }),
+    );
+    expect(cursorTool.events[0]!.kind).toBe("tool_start");
+    expect(cursorTool.events[0]!.summary).toContain("render_rough_cut");
+
+    const cursorRes = parseCursorJsonLine(
+      JSON.stringify({
+        type: "result",
+        session_id: "cur-9",
+        result: "Rendered v1.",
+        token_usage: { input_tokens: 1500, output_tokens: 120 },
+      }),
+    );
+    expect(cursorRes.threadId).toBe("cur-9");
+    expect(cursorRes.finalResult).toBe("Rendered v1.");
+    expect(cursorRes.usage).toEqual({ inputTokens: 1500, outputTokens: 120 });
+
+    // Goose stream-json parsing
+    const gooseTool = parseGooseJsonLine(
+      JSON.stringify({
+        kind: "block",
+        block: {
+          type: "toolRequest",
+          toolCall: { value: { name: "veh__analyze_video", arguments: {} } },
+        },
+      }),
+    );
+    expect(gooseTool.events[0]!.kind).toBe("tool_start");
+    expect(gooseTool.events[0]!.summary).toContain("veh__analyze_video");
+
+    // ACP permission selection & usage extraction
+    expect(
+      selectAcpPermissionOption([
+        { optionId: "deny", kind: "reject_once", name: "Reject" },
+        { optionId: "once", kind: "allow_once", name: "Allow once" },
+        { optionId: "always", kind: "allow_always", name: "Allow always" },
+      ]),
+    ).toBe("always");
+    expect(
+      selectAcpPermissionOption([
+        { optionId: "deny", kind: "reject_once", name: "Reject" },
+      ]),
+    ).toBeNull();
+    expect(
+      extractAcpUsage({
+        _meta: {
+          antigravity: {
+            turnUsage: {
+              input_tokens: 3200,
+              cache_read_tokens: 1000,
+              output_tokens: 210,
+              thinking_tokens: 80,
+            },
+          },
+        },
+      }),
+    ).toEqual({
+      inputTokens: 3200,
+      cachedInputTokens: 1000,
+      outputTokens: 210,
+      reasoningOutputTokens: 80,
+    });
   });
 
   it("reports a clear error when requested agent CLI is missing from PATH", () => {
@@ -200,6 +582,15 @@ describe("agent adapter registry, tracing, and availability", () => {
     );
     expect(() => assertAgentAvailable("claude", "")).toThrow(
       "Agent CLI `claude` is not available on PATH.",
+    );
+    expect(() => assertAgentAvailable("opencode", "")).toThrow(
+      "Agent CLI `opencode` is not available on PATH.",
+    );
+    expect(() => assertAgentAvailable("antigravity", "")).toThrow(
+      /expected binary: agy/,
+    );
+    expect(() => assertAgentAvailable("cursor", "")).toThrow(
+      /cursor-agent or agent/,
     );
     expect(() => getAgentAdapter("unknown-agent")).toThrow(/Unsupported agent/);
   });

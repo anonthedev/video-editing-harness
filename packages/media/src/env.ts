@@ -1,5 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../..",
+);
 
 /**
  * Loads KEY=VALUE pairs from a .env file into process.env without overriding
@@ -7,8 +13,9 @@ import path from "node:path";
  */
 export function loadDotEnv(searchDirs: string[] = [process.cwd()]): void {
   const seen = new Set<string>();
+  const dirsToSearch = [...searchDirs, REPO_ROOT_DIR];
 
-  for (const dir of searchDirs) {
+  for (const dir of dirsToSearch) {
     let current = path.resolve(dir);
     for (let depth = 0; depth < 6; depth++) {
       const envPath = path.join(current, ".env");
@@ -59,6 +66,8 @@ export const MISSING_PEXELS_KEY_ERROR =
   "PEXELS_API_KEY is missing. Set it in .env or your environment.";
 export const MISSING_STOCK_KEY_ERROR =
   "No stock B-roll API key found. Set PIXABAY_API_KEY or PEXELS_API_KEY in .env or your environment.";
+export const MISSING_ELEVENLABS_KEY_ERROR =
+  "ELEVENLABS_API_KEY is missing. Set it in .env or your environment.";
 
 export function tryResolveEnvKey(
   keyName: string,
@@ -91,6 +100,18 @@ export function resolvePexelsApiKey(searchDirs?: string[]): string {
   const key = tryResolveEnvKey("PEXELS_API_KEY", searchDirs);
   if (!key) {
     throw new Error(MISSING_PEXELS_KEY_ERROR);
+  }
+  return key;
+}
+
+export function hasElevenLabsApiKey(searchDirs?: string[]): boolean {
+  return Boolean(tryResolveEnvKey("ELEVENLABS_API_KEY", searchDirs));
+}
+
+export function resolveElevenLabsApiKey(searchDirs?: string[]): string {
+  const key = tryResolveEnvKey("ELEVENLABS_API_KEY", searchDirs);
+  if (!key) {
+    throw new Error(MISSING_ELEVENLABS_KEY_ERROR);
   }
   return key;
 }

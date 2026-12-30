@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-30T10:43:35.045Z",
+  "primaryClipId": "c001",
+  "clips": [
+    {
+      "id": "c001",
+      "fileName": "zercer_140kg.mp4",
+      "relativePath": "sources/zercer_140kg.mp4",
+      "absolutePath": "/home/anonthedev/CS/Projects/video-editing-harness/gym_edit/sources/zercer_140kg.mp4",
+      "role": "aroll",
+      "kind": "video",
+      "durationMs": 25064,
+      "width": 478,
+      "height": 850,
+      "fps": 29.662,
+      "hasAudio": true,
+      "sizeBytes": 4718104,
+      "addedAt": "2026-12-30T10:36:52.783Z"
+    }
+  ]
+}

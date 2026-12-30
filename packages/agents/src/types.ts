@@ -1,4 +1,75 @@
-export type AgentName = "codex" | "claude";
+export const BUILT_IN_AGENT_NAMES = [
+  "codex",
+  "claude",
+  "opencode",
+  "antigravity",
+  "cursor",
+  "gemini",
+  "copilot",
+  "kiro",
+  "goose",
+  "amp",
+  "droid",
+  "qwen",
+  "cline",
+  "kilo",
+  "vibe",
+  "auggie",
+  "kimi",
+  "junie",
+  "devin",
+  "pi",
+] as const;
+
+export type BuiltInAgentName = (typeof BUILT_IN_AGENT_NAMES)[number];
+export type CustomAcpAgentName = `acp:${string}`;
+export type AgentName = BuiltInAgentName | CustomAcpAgentName;
+
+export type AgentTransport = "cli" | "acp";
+
+export const VEH_MCP_TOOL_NAMES = [
+  "analyze_video",
+  "get_transcript",
+  "get_edl",
+  "apply_edl_ops",
+  "render_rough_cut",
+  "run_ffprobe",
+  "run_ffmpeg",
+  "track_faces",
+  "reframe_video",
+  "render_contact_sheet",
+  "search_stock_broll",
+  "download_stock_broll",
+  "capture_web_broll",
+  "render_html_asset",
+  "get_broll_plan",
+  "apply_broll_ops",
+  "render_broll",
+  "list_versions",
+  "get_version",
+  "init_hyperframes_composition",
+  "sync_hyperframes_context",
+  "read_hyperframes_file",
+  "write_hyperframes_file",
+  "check_hyperframes",
+  "render_hyperframes",
+  "enhance_audio",
+  "list_source_clips",
+  "add_source_clip",
+  "assemble_clips",
+] as const;
+
+export interface AgentInfo {
+  name: AgentName;
+  displayName: string;
+  binary: string;
+  binaries: string[];
+  transport: AgentTransport;
+  aliases: string[];
+  available: boolean;
+  resolvedPath: string | null;
+  authHint?: string;
+}
 
 export type AgentTraceKind =
   | "meta"
@@ -25,6 +96,21 @@ export interface AgentUsage {
   reasoningOutputTokens?: number;
 }
 
+export interface AttachedMediaReference {
+  path: string;
+  fileName?: string;
+  kind: "video" | "image" | "audio";
+  role?: string;
+  durationMs?: number;
+  width?: number;
+  height?: number;
+}
+
+export interface ConversationTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
 export interface RunEditInput {
   workspaceDir: string;
   videoPath: string;
@@ -37,6 +123,11 @@ export interface RunEditInput {
   activeVideoPath?: string;
   activeVersionSummary?: string;
   noCommit?: boolean;
+  isEmptyProject?: boolean;
+  sourceClipCount?: number;
+  attachedFiles?: AttachedMediaReference[];
+  resumeSessionId?: string;
+  conversationHistory?: ConversationTurn[];
   mcpServerCommand: string;
   mcpServerArgs: string[];
   cwd?: string;
@@ -63,7 +154,13 @@ export interface RunEditResult {
 export interface AgentAdapter {
   readonly name: AgentName;
   readonly binary: string;
+  readonly displayName?: string;
+  readonly binaries?: readonly string[];
+  readonly transport?: AgentTransport;
+  readonly aliases?: readonly string[];
+  readonly authHint?: string;
   isAvailable(pathEnv?: string): boolean;
+  resolveBinary?(pathEnv?: string): { binary: string; resolvedPath: string } | null;
   runEdit(input: RunEditInput): Promise<RunEditResult>;
 }
 
@@ -79,12 +176,58 @@ export function buildAgentEditPrompt(input: {
   activeVideoPath?: string;
   activeVersionSummary?: string;
   noCommit?: boolean;
+  isEmptyProject?: boolean;
+  sourceClipCount?: number;
+  attachedFiles?: AttachedMediaReference[];
+  conversationHistory?: ConversationTurn[];
+  isNativeResume?: boolean;
 }): string {
+  const attachedLines =
+    input.attachedFiles && input.attachedFiles.length > 0
+      ? [
+          "",
+          "Attached files for this message:",
+          ...input.attachedFiles.map((f) => {
+            const dims = f.width && f.height ? `, ${f.width}x${f.height}` : "";
+            const dur =
+              f.durationMs && f.durationMs > 0
+                ? `, ${(f.durationMs / 1000).toFixed(1)}s`
+                : "";
+            const role = f.role ? `, role=${f.role}` : "";
+            return `- \`${f.path}\` (${f.kind}${role}${dims}${dur})`;
+          }),
+        ]
+      : [];
+
+  if (input.isNativeResume) {
+    const stateReminder: string[] = [];
+    if (input.activeVersionId) {
+      stateReminder.push(
+        `Current active version: \`${input.activeVersionId}\`${input.activeVersionSummary ? ` (${input.activeVersionSummary})` : ""}`,
+      );
+    }
+    return [
+      ...(stateReminder.length > 0 ? [stateReminder.join(" | "), ""] : []),
+      `User follow-up: ${input.userPrompt}`,
+      ...attachedLines,
+    ].join("\n");
+  }
+
   const outputLine = input.outputPath
     ? `- Target export MP4: \`${input.outputPath}\` (also committed into \`versions/<id>/output.mp4\` unless \`--no-commit\` is set)`
     : `- Output destination: committed renders save to \`versions/<id>/output.mp4\` and update \`output/current.mp4\` symlink`;
 
   const stateNotes: string[] = [];
+  if (input.isEmptyProject) {
+    stateNotes.push(
+      "- Project state: empty folder (no primary source video assembled yet; use `list_source_clips`, `add_source_clip`, and `assemble_clips` to ingest/stitch source clips first)",
+    );
+  }
+  if (input.sourceClipCount !== undefined && input.sourceClipCount > 0) {
+    stateNotes.push(
+      `- Registered source clips: ${input.sourceClipCount} (inspect with \`list_source_clips\` or stitch with \`assemble_clips\`)`,
+    );
+  }
   if (input.activeVersionId) {
     stateNotes.push(
       `- Active base version: \`${input.activeVersionId}\`${input.activeVersionSummary ? ` (${input.activeVersionSummary})` : ""}`,
@@ -114,15 +257,33 @@ export function buildAgentEditPrompt(input: {
     );
   }
 
+  const historyLines =
+    input.conversationHistory && input.conversationHistory.length > 0
+      ? [
+          "",
+          "Recent conversation history in this thread:",
+          ...input.conversationHistory.slice(-8).map((turn) => {
+            const snippet = turn.text.replace(/\s+/g, " ").trim().slice(0, 500);
+            return `- ${turn.role === "user" ? "User" : "Assistant"}: ${snippet}`;
+          }),
+        ]
+      : [];
+
+  const sourceLine = input.videoPath
+    ? `- Source video (\`v0\`): \`${input.videoPath}\``
+    : `- Source video (\`v0\`): (not initialized yet — register attached/dropped clips with \`add_source_clip\` and \`assemble_clips\`)`;
+
   return [
     "You are editing a video using the `veh` MCP tools.",
     "Use ONLY the `veh` MCP tools directly. Do NOT run raw shell commands, and NEVER modify or overwrite any source video files, `versions.json`, `versions/**`, or `output/current.mp4`.",
     "",
     "Context:",
-    `- Source video (\`v0\`): \`${input.videoPath}\``,
+    sourceLine,
     `- Workspace directory: \`${input.workspaceDir}\``,
     outputLine,
     ...stateNotes,
+    ...historyLines,
+    ...attachedLines,
     "",
     `User request: ${input.userPrompt}`,
     "",
@@ -165,10 +326,15 @@ export function buildAgentEditPrompt(input: {
     "   - Visual framing preference for app/B-roll demos: if the recording's active content does NOT need edge-to-edge full screen, frame it inside a clean centered rounded card (`border-radius`, soft shadow) and fill the surrounding area with either (a) a brand-matched gradient/backdrop + crisp top-left title/domain header sampled from the app's own colors and typography, OR (b) a soft Gaussian-blurred backdrop (`filter: blur(...)` over a scaled/dimmed background layer). Reserve the top area for the branding + circular `#face-pip` bubble and the bottom area for bold outlined kinetic captions so neither the face bubble nor captions ever cover interactive UI or gameplay. Only go edge-to-edge full-screen when the demo genuinely needs the entire canvas, gliding `#face-pip` with `movePip(...)` whenever active UI appears underneath.",
     "   - Keep `#face-pip` and `#broll-stage` untimed wrappers (only `<video class=\"clip\">` carries `data-start`/`data-duration`; never animate `.clip` elements directly with GSAP). Keep captions bold, modern, and word-highlighted (no black letterbox bars!), mark `#captions-layer` with `data-track-kind=\"captions\"`, and always pair caption exit `tl.to(..., { opacity: 0 })` with a hard `tl.set(el, { opacity: 0, visibility: \"hidden\" }, end)` kill.",
     "   - Always run `check_hyperframes` before `render_hyperframes` (fix any reported errors), then visually verify the committed render with `render_contact_sheet`.",
-    "5. For utility media prep (trimming/concatenating raw B-roll clips, speeding up/slowing down, audio mixing, or probing assets):",
+    "5. For voice cleanup, background voice/noise removal, auto-ducked background music, and SFX:",
+    "   - Use `enhance_audio` (fast bit-exact `-c:v copy` video passthrough). By default (`provider: \"auto\"`) it uses ElevenLabs Audio Isolation API whenever `ELEVENLABS_API_KEY` is configured for studio-grade background voice & room noise removal, or falls back to offline FFmpeg/RNNoise (`provider: \"local\"`) with presets `isolate_voice`, `clean_voice`, `podcast_studio`, or `light_cleanup`.",
+    "   - Pass `musicPath` (with `musicDucking: true` and `musicVolumeDb: -18`) to mix a speech-ducked music bed, and `sfx: [{ path, atMs, volumeDb }]` for timed cues.",
+    "6. For multi-clip projects and folder-first ingest:",
+    "   - Use `list_source_clips` to inspect clips dropped into `sources/` or attached by the user, `add_source_clip` to register new files, and `assemble_clips` to normalize and stitch multiple takes into a unified timeline.",
+    "7. For utility media prep (trimming/concatenating raw B-roll clips, speeding up/slowing down, audio mixing, or probing assets):",
     "   - Use `run_ffprobe` (read-only) to inspect codecs, resolution, fps, sample rate, and duration.",
     "   - Use `run_ffmpeg` ONLY for utility clip preparation (write trimmed clips into `assets/web/` or `.cache/`, then call `sync_hyperframes_context` if HyperFrames needs them) or explicit low-level FFmpeg tasks — NEVER for burning `.ass`/`drawtext` captions or `vstack` split-screens.",
     "   - NEVER overwrite source footage, `-i` inputs, `versions/**`, `output/current.mp4`, or workspace JSON metadata.",
-    "6. Reply concisely with the committed version id (if rendered), rendered MP4 path, source/base vs. output duration, and a short summary of edits made.",
+    "8. Reply concisely with the committed version id (if rendered), rendered MP4 path, source/base vs. output duration, and a short summary of edits made.",
   ].join("\n");
 }

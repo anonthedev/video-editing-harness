@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-30T10:36:52.704Z",
+  "updatedAt": "2026-12-30T10:36:52.704Z",
+  "sourcePath": "/home/anonthedev/CS/Projects/video-editing-harness/gym_edit/sources/zercer_140kg.mp4",
+  "workspaceDir": "/home/anonthedev/CS/Projects/video-editing-harness/gym_edit",
+  "metadata": {
+    "sourcePath": "/home/anonthedev/CS/Projects/video-editing-harness/gym_edit/sources/zercer_140kg.mp4",
+    "durationMs": 25064,
+    "width": 478,
+    "height": 850,
+    "fps": 29.662,
+    "videoCodec": "h264",
+    "audioCodec": "aac",
+    "audioSampleRate": 48000,
+    "audioChannels": 2,
+    "hasAudio": true
+  }
+}

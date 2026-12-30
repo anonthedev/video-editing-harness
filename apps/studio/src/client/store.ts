@@ -15,6 +15,7 @@ export interface StudioToast {
 
 interface StudioStore {
   state: StudioWorkspaceState | null;
+  activeThreadId: string | null;
   loading: boolean;
   connected: boolean;
   error: string | null;
@@ -33,8 +34,10 @@ interface StudioStore {
   selectedComposition: string | null;
   hfPreviewRevision: number;
   hfCheckResult: StudioCheckResult | null;
+  chatPromptRequest: { text: string; seq: number } | null;
 
-  refresh: () => Promise<void>;
+  refresh: (threadIdOverride?: string) => Promise<void>;
+  selectThread: (threadId: string) => Promise<void>;
   applyServerState: (
     next: StudioWorkspaceState,
     options?: { autoSwitchDraft?: boolean; preferCommitted?: boolean },
@@ -55,6 +58,7 @@ interface StudioStore {
   setSelectedComposition: (name: string | null) => void;
   bumpHfPreviewRevision: () => void;
   setHfCheckResult: (res: StudioCheckResult | null) => void;
+  requestChatPrompt: (text: string) => void;
 }
 
 function chooseDefaultPreviewMode(
@@ -63,6 +67,9 @@ function chooseDefaultPreviewMode(
   pinned: boolean,
   selectedComposition: string | null,
 ): PreviewMode {
+  if (state.isEmpty) {
+    return "committed";
+  }
   if (pinned) {
     if (currentMode === "draft" && !state.draftPlan) {
       return "committed";
@@ -83,6 +90,7 @@ function chooseDefaultPreviewMode(
 
 export const useStudioStore = create<StudioStore>((set, get) => ({
   state: null,
+  activeThreadId: null,
   loading: true,
   connected: false,
   error: null,
@@ -101,10 +109,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   selectedComposition: null,
   hfPreviewRevision: 1,
   hfCheckResult: null,
+  chatPromptRequest: null,
 
-  refresh: async () => {
+  refresh: async (threadIdOverride?: string) => {
     try {
-      const next = await studioApi.getState();
+      const targetThreadId = threadIdOverride ?? get().activeThreadId ?? undefined;
+      const next = await studioApi.getState(targetThreadId);
       get().applyServerState(next);
     } catch (err) {
       set({
@@ -112,6 +122,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  },
+
+  selectThread: async (threadId: string) => {
+    set({ activeThreadId: threadId });
+    await get().refresh(threadId);
   },
 
   applyServerState: (next, options = {}) => {
@@ -141,12 +156,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
     const validBranchBase =
       prev.branchBaseVersionId &&
-      next.versions.nodes.some((n) => n.id === prev.branchBaseVersionId)
+      next.versions?.nodes.some((n) => n.id === prev.branchBaseVersionId)
         ? prev.branchBaseVersionId
         : null;
 
     set({
       state: next,
+      activeThreadId: next.activeThreadId,
       loading: false,
       error: null,
       selectedComposition: existingComp,
@@ -158,7 +174,10 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   handleSseEvent: (event) => {
     if (event.type === "state_changed") {
-      if (event.reason.startsWith("hf_write:") || event.reason.startsWith("hf_sync:")) {
+      if (
+        event.reason.startsWith("hf_write:") ||
+        event.reason.startsWith("hf_sync:")
+      ) {
         set((s) => ({ hfPreviewRevision: s.hfPreviewRevision + 1 }));
       }
       void get().refresh();
@@ -166,15 +185,16 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     }
     if (event.type === "job_updated") {
       set((s) =>
-        s.state
-          ? { state: { ...s.state, activeJob: event.activeJob } }
-          : s,
+        s.state ? { state: { ...s.state, activeJob: event.activeJob } } : s,
       );
       return;
     }
     if (event.type === "chat_updated") {
       set((s) => {
         if (!s.state) {
+          return s;
+        }
+        if (event.threadId && event.threadId !== s.state.activeThreadId) {
           return s;
         }
         const existingIdx = s.state.chatMessages.findIndex(
@@ -193,6 +213,9 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     if (event.type === "agent_trace") {
       set((s) => {
         if (!s.state) {
+          return s;
+        }
+        if (event.threadId && event.threadId !== s.state.activeThreadId) {
           return s;
         }
         const nextMessages = s.state.chatMessages.map((m) =>
@@ -233,4 +256,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   bumpHfPreviewRevision: () =>
     set((s) => ({ hfPreviewRevision: s.hfPreviewRevision + 1 })),
   setHfCheckResult: (hfCheckResult) => set({ hfCheckResult }),
+  requestChatPrompt: (text) =>
+    set((s) => ({
+      chatPromptRequest: {
+        text,
+        seq: (s.chatPromptRequest?.seq ?? 0) + 1,
+      },
+    })),
 }));

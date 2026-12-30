@@ -43,11 +43,13 @@ import {
   writeEdl,
   writeVersionSegments,
   writeVersionTree,
+  type AudioMixDocument,
   type BrollDocument,
   type EdlDocument,
   type HyperframesRenderMode,
   type PlannedSegment,
   type ReframeDocument,
+  type SourceClipsDocument,
   type TranscriptDocument,
   type VersionKind,
   type VersionNode,
@@ -243,6 +245,8 @@ export interface CommitRenderedVersionOptions {
   edlSnapshot?: EdlDocument;
   brollSnapshot?: BrollDocument;
   reframeSnapshot?: ReframeDocument;
+  audioSnapshot?: AudioMixDocument;
+  sourcesSnapshot?: SourceClipsDocument;
   compositionSnapshotDir?: string;
   compositionName?: string;
   compositionMode?: HyperframesRenderMode;
@@ -595,6 +599,22 @@ export async function commitRenderedVersion(
       stateFiles.push("reframe.json");
     }
 
+    // Snapshot audio mix & source clips when provided
+    if (options.audioSnapshot) {
+      await writeSnapshotJson(vp.audioJson, options.audioSnapshot);
+      stateFiles.push("audio.json");
+    } else if (
+      parentVp &&
+      (await copyIfExists(parentVp.audioJson, vp.audioJson))
+    ) {
+      stateFiles.push("audio.json");
+    }
+
+    if (options.sourcesSnapshot) {
+      await writeSnapshotJson(vp.sourcesJson, options.sourcesSnapshot);
+      stateFiles.push("sources.json");
+    }
+
     // Snapshot composition directory when committing a HyperFrames render
     if (
       options.compositionSnapshotDir &&
@@ -615,7 +635,11 @@ export async function commitRenderedVersion(
         stateFiles.push("segments.json");
       }
       transcriptAligned = true;
-    } else if (options.kind === "reframe" || options.kind === "broll") {
+    } else if (
+      options.kind === "reframe" ||
+      options.kind === "broll" ||
+      options.kind === "audio"
+    ) {
       transcriptAligned = parentNode.transcriptAligned;
       if (
         transcriptAligned &&

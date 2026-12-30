@@ -6,13 +6,14 @@ import path from "node:path";
 import { ensureWorkspaceLayout, workspacePaths } from "@veh/core";
 import {
   buildAgentEditPrompt,
+  VEH_MCP_TOOL_NAMES,
   type AgentAdapter,
   type AgentTraceEvent,
   type AgentUsage,
   type RunEditInput,
   type RunEditResult,
 } from "./types.js";
-import { findExecutableOnPath } from "./which.js";
+import { findExecutableOnPath, findFirstExecutableOnPath } from "./which.js";
 
 function tomlString(value: string): string {
   return JSON.stringify(value);
@@ -234,37 +235,19 @@ export function parseCodexJsonLine(line: string): ParsedCodexLine {
   return { events, threadId, usage, model };
 }
 
-const VEH_MCP_TOOLS = [
-  "analyze_video",
-  "get_transcript",
-  "get_edl",
-  "apply_edl_ops",
-  "render_rough_cut",
-  "run_ffprobe",
-  "run_ffmpeg",
-  "track_faces",
-  "reframe_video",
-  "render_contact_sheet",
-  "search_stock_broll",
-  "download_stock_broll",
-  "capture_web_broll",
-  "render_html_asset",
-  "get_broll_plan",
-  "apply_broll_ops",
-  "render_broll",
-  "list_versions",
-  "get_version",
-  "init_hyperframes_composition",
-  "sync_hyperframes_context",
-  "read_hyperframes_file",
-  "write_hyperframes_file",
-  "check_hyperframes",
-  "render_hyperframes",
-] as const;
-
 export class CodexAdapter implements AgentAdapter {
   readonly name = "codex" as const;
+  readonly displayName = "Codex";
   readonly binary = "codex";
+  readonly binaries = ["codex"] as const;
+  readonly transport = "cli" as const;
+  readonly authHint = "Run `codex login` in your terminal first.";
+
+  resolveBinary(
+    pathEnv?: string,
+  ): { binary: string; resolvedPath: string } | null {
+    return findFirstExecutableOnPath(this.binaries, pathEnv);
+  }
 
   isAvailable(pathEnv?: string): boolean {
     return findExecutableOnPath(this.binary, pathEnv) !== null;
@@ -298,7 +281,7 @@ export class CodexAdapter implements AgentAdapter {
       "mcp_servers.veh.enabled=true",
     ];
 
-    for (const toolName of VEH_MCP_TOOLS) {
+    for (const toolName of VEH_MCP_TOOL_NAMES) {
       args.push("-c", `mcp_servers.veh.tools.${toolName}.approval_mode="approve"`);
     }
 
@@ -375,6 +358,10 @@ export class CodexAdapter implements AgentAdapter {
     }>((resolve, reject) => {
       const child = spawn(this.binary, args, {
         cwd: path.resolve(input.cwd ?? input.workspaceDir),
+        env:
+          input.pathEnv !== undefined
+            ? { ...process.env, PATH: input.pathEnv }
+            : process.env,
         stdio: ["pipe", "pipe", "pipe"],
       });
 

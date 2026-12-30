@@ -11,3 +11,5 @@ export * from "./web-actions.js";
 export * from "./versions.js";
 export * from "./hyperframes.js";
 export * from "./studio.js";
+export * from "./audio.js";
+export * from "./multiclip.js";

@@ -4,6 +4,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import {
   applyEdlOps,
+  AudioEnhancePresetSchema,
+  AudioEnhanceProviderSchema,
+  AudioSfxCueSchema,
   BrollAssetKindSchema,
   BrollLayoutSchema,
   BrollOpSchema,
@@ -18,6 +21,7 @@ import {
   readRmsEnvelope,
   readTranscript,
   readVadTimeline,
+  SourceClipRoleSchema,
   summarizeEdl,
   WebCaptureActionsSchema,
   writeEdl,
@@ -25,11 +29,14 @@ import {
   type EdlOp,
 } from "@veh/core";
 import {
+  addSourceClip,
   analyzeVideo,
+  assembleClips,
   checkHyperframesComposition,
   defaultHyperframesRunner,
   defaultPlaywrightAssetRenderer,
   defaultStockMediaClient,
+  enhanceAudio,
   ensureVersionTree,
   getBrollPlan,
   getVersionAlignedTranscript,
@@ -45,6 +52,7 @@ import {
   renderRoughCut,
   runGuardedFfmpeg,
   runGuardedFfprobe,
+  scanWorkspaceSources,
   syncHyperframesContext,
   trackFaces,
   writeHyperframesFile,
@@ -1345,6 +1353,195 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       if (result.versionId) {
         pendingBaseVersionId = undefined;
       }
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "enhance_audio",
+    "Isolate foreground speech and clean up background voices/chatter/room noise — automatically using ElevenLabs Audio Isolation API when ELEVENLABS_API_KEY is configured (provider='auto' or 'elevenlabs') or falling back to offline FFmpeg/RNNoise (provider='local') — plus optional -14 LUFS loudness leveling, voice-ducked background music, and timed SFX. Uses bit-exact video stream copy (-c:v copy) and commits an 'audio' version node.",
+    {
+      workspaceDir: z
+        .string()
+        .min(1)
+        .describe("Path to the workspace directory."),
+      provider: AudioEnhanceProviderSchema.optional().describe(
+        "Voice isolation engine: 'auto' (default: ElevenLabs when ELEVENLABS_API_KEY is set, else local FFmpeg), 'elevenlabs' (studio-grade BG voice & noise removal via ElevenLabs API), or 'local' (offline FFmpeg/RNNoise).",
+      ),
+      preset: AudioEnhancePresetSchema.optional().describe(
+        "Local FFmpeg preset (ignored for voice cleanup when using ElevenLabs, still sets loudness defaults): 'isolate_voice', 'clean_voice', 'podcast_studio', 'light_cleanup', or 'custom'.",
+      ),
+      removeBackgroundVoices: z
+        .boolean()
+        .optional()
+        .describe("Use speech-in-chatter RNNoise model (bd.rnnn) to suppress distant background voices (default: true for isolate_voice/clean_voice)."),
+      voiceGate: z
+        .boolean()
+        .optional()
+        .describe("Apply adaptive foreground-voice gate calibrated to the speaker's peak level."),
+      musicPath: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Optional background music audio file path (relative to workspace or absolute) to loop & mix under the voice."),
+      musicVolumeDb: z
+        .number()
+        .min(-40)
+        .max(0)
+        .optional()
+        .describe("Background music level in dB (default: -18)."),
+      musicDucking: z
+        .boolean()
+        .optional()
+        .describe("Automatically duck background music whenever the speaker talks via sidechain compression (default: true)."),
+      sfx: z
+        .array(AudioSfxCueSchema)
+        .optional()
+        .describe("Optional timed SFX cues [{ path, atMs, volumeDb }]."),
+      baseVersionId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Parent version id to process (defaults to active head)."),
+      outputPath: z
+        .string()
+        .optional()
+        .describe("Optional export MP4 path."),
+      commit: z
+        .boolean()
+        .optional()
+        .describe("Commit a new immutable 'audio' version node (default: true)."),
+      label: z.string().optional().describe("Optional short label for the committed version."),
+      reason: z.string().optional().describe("Optional editorial summary recorded on the committed version."),
+    },
+    async (args) => {
+      const result = await enhanceAudio({
+        workspaceDir: args.workspaceDir,
+        provider: args.provider,
+        preset: args.preset,
+        settings: {
+          ...(args.removeBackgroundVoices !== undefined
+            ? { removeBackgroundVoices: args.removeBackgroundVoices }
+            : {}),
+          ...(args.voiceGate !== undefined ? { voiceGate: args.voiceGate } : {}),
+        },
+        musicPath: args.musicPath,
+        musicVolumeDb: args.musicVolumeDb,
+        musicDucking: args.musicDucking,
+        sfx: args.sfx,
+        baseVersionId: args.baseVersionId ?? pendingBaseVersionId,
+        outputPath: args.outputPath,
+        commit: resolveCommitFlag(args.commit, true),
+        label: args.label ?? deps.defaultLabel,
+        reason: args.reason,
+        prompt: deps.defaultPrompt,
+        allowedOutputPaths: deps.allowedOutputPaths,
+      });
+      if (result.versionId) {
+        pendingBaseVersionId = undefined;
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "list_source_clips",
+    "Scan <workspace>/sources/ and return all registered source clips (takes, screen recordings, audio tracks) with probed duration, dimensions, fps, role, and trim points.",
+    {
+      workspaceDir: z
+        .string()
+        .min(1)
+        .describe("Path to the workspace directory."),
+    },
+    async ({ workspaceDir }) => {
+      const doc = await scanWorkspaceSources(workspaceDir);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(doc, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "add_source_clip",
+    "Register a local video or audio file as a project source clip (optionally copying it into <workspace>/sources/). Automatically initializes v0 if this is the first video in an empty folder project.",
+    {
+      workspaceDir: z
+        .string()
+        .min(1)
+        .describe("Path to the workspace directory."),
+      filePath: z
+        .string()
+        .min(1)
+        .describe("Path to the source video or audio file."),
+      role: SourceClipRoleSchema.optional().describe(
+        "Clip role: 'aroll' (default), 'broll', 'screen', or 'audio'.",
+      ),
+      copyIntoSources: z
+        .boolean()
+        .optional()
+        .describe("Copy the file into <workspace>/sources/ (default: false)."),
+      label: z.string().optional().describe("Optional short label (e.g. 'Take 1 - intro')."),
+    },
+    async (args) => {
+      const result = await addSourceClip(args);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "assemble_clips",
+    "Normalize resolution/fps/audio across multiple source clips and stitch them in order into a unified timeline. Sets the assembled master as v0 on fresh projects or commits a new immutable 'assembly' version node when history exists.",
+    {
+      workspaceDir: z
+        .string()
+        .min(1)
+        .describe("Path to the workspace directory."),
+      clipIds: z
+        .array(z.string().min(1))
+        .optional()
+        .describe("Ordered list of source clip ids to concatenate (defaults to all 'aroll' video clips in order)."),
+      quality: z
+        .enum(["working", "source"])
+        .optional()
+        .describe("Resolution cap: 'working' (default, 1080p) or 'source'."),
+      width: z.number().int().positive().optional().describe("Optional explicit output width."),
+      height: z.number().int().positive().optional().describe("Optional explicit output height."),
+      fps: z.number().positive().optional().describe("Optional explicit output fps."),
+      label: z.string().optional().describe("Optional label for the resulting version."),
+      reason: z.string().optional().describe("Optional summary recorded on the version."),
+    },
+    async (args) => {
+      const result = await assembleClips({
+        ...args,
+        label: args.label ?? deps.defaultLabel,
+        prompt: deps.defaultPrompt,
+      });
       return {
         content: [
           {

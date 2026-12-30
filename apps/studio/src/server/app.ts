@@ -1,32 +1,39 @@
 import crypto from "node:crypto";
 import { createReadStream, existsSync, watch, type FSWatcher } from "node:fs";
-import { readdir, realpath, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { getMimeType, openRangeEnd } from "@hyperframes/studio-server";
 import {
   getAgentAdapter,
+  getAgentInfo,
   listSupportedAgents,
+  resolveDefaultAgent,
   type AgentAdapter,
   type AgentName,
+  type AttachedMediaReference,
+  type ConversationTurn,
 } from "@veh/agents";
 import {
   applyEdlOps,
   buildDraftPlaybackPlan,
   compileEdlToSegments,
   createInitialEdl,
+  ensureWorkspaceLayout,
   formatMsAsSeconds,
   getVersionChildren,
   getVersionLineage,
   HYPERFRAMES_BOUNDARY_ERROR,
   inferBrollAssetKind,
   isEdlDirtyAgainstVersion,
+  readAudioMixDocument,
   readBrollDocument,
   readEdl,
   readFaceTrack,
   readPreviousEdlRevision,
   readProjectManifest,
   readRmsEnvelope,
+  readSourceClipsDocument,
   readTranscript,
   readVadTimeline,
   readVersionEdl,
@@ -34,39 +41,65 @@ import {
   sanitizeCompositionName,
   workspacePaths,
   writeEdl,
+  type AudioEnhancePreset,
+  type AudioEnhanceProvider,
+  type AudioEnhanceSettings,
+  type AudioSfxCue,
+  type BrollLayout,
   type BrollOp,
   type EdlOp,
   type HyperframesRenderMode,
   type HyperframesTemplate,
+  type SourceClipRole,
+  type SourceClipsDocument,
+  type WebCaptureAction,
 } from "@veh/core";
 import {
+  addSourceClip,
   analyzeVideo,
+  assembleClips,
   backupWorkingState,
+  captureWebBroll,
   checkHyperframesComposition,
   checkoutVersion,
+  classifyMediaExtension,
   deleteVersion,
+  downloadStockBroll,
+  enhanceAudio,
   ensureVersionTree,
   getVersionAlignedTranscript,
   getVersionDetails,
+  hasElevenLabsApiKey,
   initHyperframesComposition,
   labelVersion,
   mutateBrollPlan,
+  probeAssetFile,
   readHyperframesFile,
+  removeSourceClip,
   renderBroll,
   renderHyperframesComposition,
   renderRoughCut,
+  reorderSourceClips,
   resolveBaseVersion,
   resolveVersionVideoPath,
   restoreDeclarativeStateForVersion,
   restoreWorkingStateBackup,
+  sanitizeFileName,
+  scanWorkspaceSources,
+  searchStockBroll,
   syncHyperframesContext,
   trackFaces,
+  updateSourceClip,
   writeHyperframesFile,
   type HyperframesRunner,
+  type StockOrientation,
+  type StockProviderChoice,
 } from "@veh/media";
 import { Hono } from "hono";
 import type {
+  StudioAssetCategory,
   StudioAssetItem,
+  StudioChatAttachment,
   StudioChatMessage,
   StudioCheckDiagnostic,
   StudioCheckResult,
@@ -75,6 +108,7 @@ import type {
   StudioVersionTreeNodeInfo,
   StudioWorkspaceState,
 } from "../shared/types.js";
+import { StudioDatabase } from "./db.js";
 import {
   assertSameOriginMutation,
   StudioHttpError,
@@ -87,6 +121,16 @@ export interface VehStudioDeps {
   renderRoughCut: typeof renderRoughCut;
   mutateBrollPlan: typeof mutateBrollPlan;
   renderBroll: typeof renderBroll;
+  searchStockBroll: typeof searchStockBroll;
+  downloadStockBroll: typeof downloadStockBroll;
+  captureWebBroll: typeof captureWebBroll;
+  enhanceAudio: typeof enhanceAudio;
+  scanWorkspaceSources: typeof scanWorkspaceSources;
+  addSourceClip: typeof addSourceClip;
+  removeSourceClip: typeof removeSourceClip;
+  reorderSourceClips: typeof reorderSourceClips;
+  updateSourceClip: typeof updateSourceClip;
+  assembleClips: typeof assembleClips;
   checkoutVersion: typeof checkoutVersion;
   labelVersion: typeof labelVersion;
   deleteVersion: typeof deleteVersion;
@@ -114,14 +158,36 @@ export interface CreateVehStudioAppOptions {
 
 export interface VehStudioInstance {
   app: Hono;
+  db: StudioDatabase;
   jobLock: WorkspaceJobLock;
   broadcast: (event: StudioSseEvent) => void;
   close: () => void;
 }
 
+interface UploadedFileLike {
+  name: string;
+  size: number;
+  arrayBuffer: () => Promise<ArrayBuffer>;
+}
+
+function isUploadedFile(value: unknown): value is UploadedFileLike {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "name" in value &&
+    typeof (value as { name?: unknown }).name === "string" &&
+    "arrayBuffer" in value &&
+    typeof (value as { arrayBuffer?: unknown }).arrayBuffer === "function"
+  );
+}
+
 function isSubPath(parentDir: string, candidatePath: string): boolean {
   const rel = path.relative(parentDir, candidatePath);
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function inferStudioMediaKind(filePath: string): "video" | "image" | "audio" {
+  return classifyMediaExtension(filePath) ?? inferBrollAssetKind(filePath);
 }
 
 async function listTextFilesRecursive(
@@ -151,15 +217,42 @@ async function listTextFilesRecursive(
 
 async function listWorkspaceAssets(
   workspaceDir: string,
+  sources: SourceClipsDocument,
 ): Promise<StudioAssetItem[]> {
   const paths = workspacePaths(workspaceDir);
-  const categories = [
+  const items: StudioAssetItem[] = [];
+  const seenAbs = new Set<string>();
+
+  for (const clip of sources.clips) {
+    const abs = path.resolve(workspaceDir, clip.absolutePath);
+    if (!existsSync(abs)) {
+      continue;
+    }
+    seenAbs.add(abs);
+    items.push({
+      category: "source",
+      fileName: clip.fileName,
+      relativePath: clip.relativePath,
+      absolutePath: abs,
+      kind: clip.kind,
+      sizeBytes: clip.sizeBytes,
+      ...(clip.durationMs > 0 ? { durationMs: clip.durationMs } : {}),
+      ...(clip.width ? { width: clip.width } : {}),
+      ...(clip.height ? { height: clip.height } : {}),
+      ...(clip.fps ? { fps: clip.fps } : {}),
+      tags: [clip.id, clip.role, ...(clip.label ? [clip.label] : [])],
+      url: `/api/media/source-clip/${encodeURIComponent(clip.id)}`,
+    });
+  }
+
+  const categories: Array<[StudioAssetCategory, string]> = [
     ["stock", paths.stockAssetsDir],
     ["web", paths.webAssetsDir],
     ["generated", paths.generatedAssetsDir],
-  ] as const;
+    ["uploads", paths.uploadAssetsDir],
+    ["audio", paths.audioAssetsDir],
+  ];
 
-  const items: StudioAssetItem[] = [];
   for (const [category, dirPath] of categories) {
     if (!existsSync(dirPath)) {
       continue;
@@ -169,18 +262,21 @@ async function listWorkspaceAssets(
       if (fileName.startsWith(".")) {
         continue;
       }
-      const absPath = path.join(dirPath, fileName);
+      const absPath = path.resolve(dirPath, fileName);
+      if (seenAbs.has(absPath)) {
+        continue;
+      }
       const st = await stat(absPath).catch(() => null);
       if (!st || !st.isFile()) {
         continue;
       }
-      const rel = `${category}/${fileName}`;
+      const rel = `assets/${category}/${fileName}`;
       items.push({
         category,
         fileName,
         relativePath: rel,
         absolutePath: absPath,
-        kind: inferBrollAssetKind(absPath),
+        kind: inferStudioMediaKind(absPath),
         sizeBytes: st.size,
         url: `/api/media/assets/${category}/${encodeURIComponent(fileName)}`,
       });
@@ -354,6 +450,7 @@ function errorStatusForMessage(err: unknown): { status: number; message: string 
   }
   if (
     message.includes("Unknown version id") ||
+    message.includes("Unknown source clip id") ||
     message.includes("not found") ||
     message.includes("does not exist")
   ) {
@@ -363,21 +460,34 @@ function errorStatusForMessage(err: unknown): { status: number; message: string 
     message.includes("Cannot delete") ||
     message.includes("Overlapping") ||
     message.includes("Cannot render") ||
+    message.includes("Cannot enhance") ||
     message.includes("already exists") ||
     message.includes("Invalid") ||
+    message.includes("Unsupported") ||
     message.includes("Refusing to overwrite") ||
-    message.includes("is missing")
+    message.includes("is missing") ||
+    message.includes("API key found") ||
+    message.includes("No video source clips")
   ) {
     return { status: 400, message };
   }
   return { status: 500, message };
 }
 
+function autoTitleFromPrompt(prompt: string): string {
+  const clean = prompt.replace(/\s+/g, " ").trim();
+  if (clean.length <= 48) {
+    return clean;
+  }
+  return `${clean.slice(0, 45).trimEnd()}…`;
+}
+
 export function createVehStudioApp(
   options: CreateVehStudioAppOptions,
 ): VehStudioInstance {
   const workspaceDir = path.resolve(options.workspaceDir);
-  const defaultAgent: AgentName = options.defaultAgent ?? "codex";
+  const defaultAgent: AgentName =
+    options.defaultAgent ?? resolveDefaultAgent();
   const defaultModel = options.defaultModel;
   const port = options.port;
 
@@ -387,6 +497,16 @@ export function createVehStudioApp(
     renderRoughCut,
     mutateBrollPlan,
     renderBroll,
+    searchStockBroll,
+    downloadStockBroll,
+    captureWebBroll,
+    enhanceAudio,
+    scanWorkspaceSources,
+    addSourceClip,
+    removeSourceClip,
+    reorderSourceClips,
+    updateSourceClip,
+    assembleClips,
     checkoutVersion,
     labelVersion,
     deleteVersion,
@@ -401,8 +521,12 @@ export function createVehStudioApp(
     ...options.deps,
   };
 
+  const wsPaths = workspacePaths(workspaceDir);
+  const db = new StudioDatabase(wsPaths.studioDb);
+  // Ensure at least one thread exists immediately.
+  db.getOrCreateDefaultThread(defaultAgent, defaultModel);
+
   const jobLock = new WorkspaceJobLock();
-  const chatMessages: StudioChatMessage[] = [];
   const sseListeners = new Set<(event: StudioSseEvent) => void>();
   const sseClosers = new Set<() => void>();
 
@@ -436,33 +560,164 @@ export function createVehStudioApp(
   let watchDebounce: ReturnType<typeof setTimeout> | undefined;
 
   if (options.watchFiles !== false && existsSync(workspaceDir)) {
-    const scheduleWatchBroadcast = (fileName?: string | null) => {
-      if (fileName && fileName.startsWith(".cache")) {
+    const scheduleWatchBroadcast = (
+      reason: string,
+      fileName?: string | null,
+      rescanSources = false,
+    ) => {
+      if (
+        fileName &&
+        (fileName.startsWith(".cache") ||
+          fileName.startsWith("studio.db") ||
+          fileName === "sources.json")
+      ) {
         return;
       }
       if (watchDebounce) {
         clearTimeout(watchDebounce);
       }
       watchDebounce = setTimeout(() => {
-        notifyStateChanged(`fs:${fileName ?? "workspace"}`);
-      }, 200);
+        const trigger = () =>
+          notifyStateChanged(`${reason}:${fileName ?? "workspace"}`);
+        if (rescanSources) {
+          void deps.scanWorkspaceSources(workspaceDir).catch(() => {}).finally(trigger);
+        } else {
+          trigger();
+        }
+      }, 250);
       watchDebounce.unref();
     };
+
     try {
       watchers.push(
         watch(workspaceDir, { persistent: false }, (_eventType, fileName) => {
-          scheduleWatchBroadcast(fileName);
+          const isVideoDrop =
+            typeof fileName === "string" &&
+            classifyMediaExtension(fileName) === "video";
+          scheduleWatchBroadcast("fs", fileName, isVideoDrop);
         }),
       );
     } catch {
-      // Non-fatal if fs.watch is unavailable on a filesystem.
+      // Non-fatal if fs.watch is unavailable.
+    }
+
+    const extraWatchDirs: Array<[string, string, boolean]> = [
+      [wsPaths.sourcesDir, "fs_sources", true],
+      [wsPaths.uploadAssetsDir, "fs_uploads", false],
+      [wsPaths.audioAssetsDir, "fs_audio", false],
+    ];
+    for (const [dir, label, rescan] of extraWatchDirs) {
+      if (existsSync(dir)) {
+        try {
+          watchers.push(
+            watch(dir, { persistent: false }, (_eventType, fileName) => {
+              scheduleWatchBroadcast(label, fileName, rescan);
+            }),
+          );
+        } catch {
+          // Non-fatal.
+        }
+      }
     }
   }
 
-  async function buildWorkspaceState(): Promise<StudioWorkspaceState> {
+  async function buildWorkspaceState(
+    requestedThreadId?: string,
+  ): Promise<StudioWorkspaceState> {
+    const paths = workspacePaths(workspaceDir);
+    const sources = await deps.scanWorkspaceSources(workspaceDir);
+    const hasProject = existsSync(paths.projectJson);
+
+    const agentsRaw: AgentName[] = [...deps.listSupportedAgents()];
+    if (!agentsRaw.includes(defaultAgent)) {
+      agentsRaw.unshift(defaultAgent);
+    }
+    const rawAgents = agentsRaw.map((name) => {
+      try {
+        const adapter = deps.getAgentAdapter(name);
+        const info = getAgentInfo(adapter);
+        return {
+          name: adapter.name,
+          displayName: info.displayName,
+          binary: info.binary,
+          transport: info.transport,
+          available: info.available,
+        };
+      } catch {
+        return {
+          name,
+          displayName: String(name),
+          binary: String(name),
+          transport: (String(name).startsWith("acp:") ? "acp" : "cli") as
+            | "cli"
+            | "acp",
+          available: false,
+        };
+      }
+    });
+    const agents = [
+      ...rawAgents.filter((a) => a.available),
+      ...rawAgents.filter((a) => !a.available),
+    ];
+
+    const assets = await listWorkspaceAssets(workspaceDir, sources);
+    db.syncMediaIndex(assets);
+
+    let threads = db.listThreads();
+    if (threads.length === 0) {
+      const created = db.getOrCreateDefaultThread(defaultAgent, defaultModel);
+      threads = [created];
+    }
+    const activeThread =
+      (requestedThreadId
+        ? threads.find((t) => t.id === requestedThreadId)
+        : undefined) ?? threads[0]!;
+    const chatMessages = db.listMessages(activeThread.id);
+
+    const [audioMix, compositions] = await Promise.all([
+      readAudioMixDocument(workspaceDir).then((v) => v ?? null),
+      listWorkspaceCompositions(workspaceDir),
+    ]);
+
+    const audioProviders = {
+      elevenlabsAvailable: hasElevenLabsApiKey([workspaceDir, process.cwd()]),
+    };
+
+    if (!hasProject) {
+      return {
+        workspaceDir,
+        isEmpty: true,
+        manifest: null,
+        versions: null,
+        versionNodes: [],
+        activeVersion: null,
+        sources,
+        audioMix,
+        audioProviders,
+        transcript: null,
+        projectedTranscript: null,
+        edl: null,
+        committedEdl: null,
+        draftPlan: null,
+        isEdlDirty: false,
+        canUndoEdl: false,
+        broll: null,
+        faces: null,
+        assets,
+        compositions,
+        activeJob: jobLock.getActive(),
+        agents,
+        defaultAgent,
+        ...(defaultModel ? { defaultModel } : {}),
+        threads,
+        activeThreadId: activeThread.id,
+        chatMessages,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
     const manifest = await readProjectManifest(workspaceDir);
     const { tree } = await ensureVersionTree(workspaceDir);
-    const paths = workspacePaths(workspaceDir);
 
     const versionNodes: StudioVersionTreeNodeInfo[] = tree.nodes.map((node) => ({
       ...node,
@@ -478,7 +733,7 @@ export function createVehStudioApp(
     const hasEdl = existsSync(paths.edlJson);
     const hasRms = existsSync(paths.rmsJson);
 
-    const [transcript, edl, rms, vad, committedEdl, broll, faces, assets, compositions] =
+    const [transcript, edl, rms, vad, committedEdl, broll, faces] =
       await Promise.all([
         hasTranscript ? readTranscript(workspaceDir) : Promise.resolve(null),
         hasEdl ? readEdl(workspaceDir) : Promise.resolve(null),
@@ -487,8 +742,6 @@ export function createVehStudioApp(
         readVersionEdl(workspaceDir, activeVersion.id).then((v) => v ?? null),
         readBrollDocument(workspaceDir).then((v) => v ?? null),
         readFaceTrack(workspaceDir).then((v) => v ?? null),
-        listWorkspaceAssets(workspaceDir),
-        listWorkspaceCompositions(workspaceDir),
       ]);
 
     const projectedTranscript = hasTranscript
@@ -520,21 +773,16 @@ export function createVehStudioApp(
       ? Boolean(await readPreviousEdlRevision(workspaceDir, edl.revision))
       : false;
 
-    const agents = deps.listSupportedAgents().map((name) => {
-      try {
-        const adapter = deps.getAgentAdapter(name);
-        return { name, available: adapter.isAvailable() };
-      } catch {
-        return { name, available: false };
-      }
-    });
-
     return {
       workspaceDir,
+      isEmpty: false,
       manifest,
       versions: tree,
       versionNodes,
       activeVersion,
+      sources,
+      audioMix,
+      audioProviders,
       transcript,
       projectedTranscript,
       edl,
@@ -550,7 +798,9 @@ export function createVehStudioApp(
       agents,
       defaultAgent,
       ...(defaultModel ? { defaultModel } : {}),
-      chatMessages: chatMessages.map((m) => ({ ...m, traces: [...m.traces] })),
+      threads,
+      activeThreadId: activeThread.id,
+      chatMessages,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -576,7 +826,8 @@ export function createVehStudioApp(
   // --- State & SSE ---
 
   app.get("/api/state", async (c) => {
-    const state = await buildWorkspaceState();
+    const threadId = c.req.query("threadId") || undefined;
+    const state = await buildWorkspaceState(threadId);
     return c.json(state);
   });
 
@@ -653,10 +904,14 @@ export function createVehStudioApp(
     });
   });
 
-  // --- Media & Preview Serving ---
+  // --- Media, Uploads & Preview Serving ---
 
   app.get("/api/media/video/:versionId", async (c) => {
     const versionId = c.req.param("versionId");
+    const paths = workspacePaths(workspaceDir);
+    if (!existsSync(paths.projectJson)) {
+      throw new StudioHttpError(404, "No source video loaded in workspace yet.");
+    }
     const { tree } = await ensureVersionTree(workspaceDir);
     const node = tree.nodes.find((n) => n.id === versionId);
     if (!node) {
@@ -664,6 +919,54 @@ export function createVehStudioApp(
     }
     const videoPath = resolveVersionVideoPath(workspaceDir, node);
     return streamFileWithRange(videoPath, c.req.header("range"));
+  });
+
+  app.get("/api/media/source-clip/:clipId", async (c) => {
+    const clipId = c.req.param("clipId");
+    const sources = await deps.scanWorkspaceSources(workspaceDir);
+    const clip = sources.clips.find((cl) => cl.id === clipId);
+    if (!clip) {
+      throw new StudioHttpError(404, `Unknown source clip id: \`${clipId}\`.`);
+    }
+    const targetPath = path.resolve(workspaceDir, clip.absolutePath);
+    if (!existsSync(targetPath)) {
+      throw new StudioHttpError(404, "Source clip file not found.");
+    }
+    return streamFileWithRange(targetPath, c.req.header("range"));
+  });
+
+  app.get("/api/media/sources/*", async (c) => {
+    const prefix = "/api/media/sources/";
+    const pathname = new URL(c.req.url).pathname;
+    const rawRel = decodeURIComponent(pathname.slice(prefix.length));
+    if (
+      !rawRel ||
+      path.isAbsolute(rawRel) ||
+      rawRel.split("/").some((seg) => seg === ".." || seg === "")
+    ) {
+      throw new StudioHttpError(400, "Invalid source path.");
+    }
+    const sourcesRoot = path.resolve(workspacePaths(workspaceDir).sourcesDir);
+    const targetPath = path.resolve(sourcesRoot, rawRel);
+    if (!isSubPath(sourcesRoot, targetPath) || !existsSync(targetPath)) {
+      throw new StudioHttpError(404, "Source file not found.");
+    }
+    const realRoot = await realpath(sourcesRoot);
+    const realTarget = await realpath(targetPath);
+    if (!isSubPath(realRoot, realTarget)) {
+      throw new StudioHttpError(403, "Source path escapes workspace sources/.");
+    }
+    return streamFileWithRange(realTarget, c.req.header("range"));
+  });
+
+  app.get("/api/media/assets", async (c) => {
+    const q = c.req.query("q") ?? "";
+    const category = c.req.query("category") || undefined;
+    const sources = await deps.scanWorkspaceSources(workspaceDir);
+    const assets = await listWorkspaceAssets(workspaceDir, sources);
+    db.syncMediaIndex(assets);
+    const matched = db.searchMedia(q, category);
+    return c.json({ assets: matched });
   });
 
   app.get("/api/media/assets/*", async (c) => {
@@ -690,6 +993,162 @@ export function createVehStudioApp(
     return streamFileWithRange(realTarget, c.req.header("range"));
   });
 
+  app.post("/api/media/upload", async (c) => {
+    const body = await c.req.parseBody({ all: true });
+    const rawTarget =
+      typeof body.target === "string" ? body.target.toLowerCase() : "auto";
+    const rawRole =
+      typeof body.role === "string" ? (body.role as SourceClipRole) : undefined;
+    const threadId =
+      typeof body.threadId === "string" && body.threadId
+        ? body.threadId
+        : undefined;
+
+    const rawEntries: unknown[] = [];
+    for (const key of ["files", "file"]) {
+      const val = body[key];
+      if (Array.isArray(val)) {
+        rawEntries.push(...val);
+      } else if (val !== undefined) {
+        rawEntries.push(val);
+      }
+    }
+    const files = rawEntries.filter(isUploadedFile);
+    if (files.length === 0) {
+      throw new StudioHttpError(
+        400,
+        "No media files attached. Send multipart form field `files` or `file`.",
+      );
+    }
+
+    const paths = await ensureWorkspaceLayout(workspaceDir);
+    await Promise.all([
+      mkdir(paths.sourcesDir, { recursive: true }),
+      mkdir(paths.uploadAssetsDir, { recursive: true }),
+      mkdir(paths.audioAssetsDir, { recursive: true }),
+    ]);
+
+    const uploaded: StudioChatAttachment[] = [];
+
+    for (const file of files) {
+      const kind = classifyMediaExtension(file.name);
+      if (!kind) {
+        throw new StudioHttpError(
+          400,
+          `Unsupported file type: \`${file.name}\`. Upload video (.mp4/.mov/.mkv/.webm), image (.png/.jpg/.webp), or audio (.mp3/.wav/.m4a).`,
+        );
+      }
+
+      let destDir: string;
+      let category: StudioAssetCategory;
+      let registerAsSource = false;
+
+      if (rawTarget === "source") {
+        if (kind === "audio") {
+          destDir = paths.audioAssetsDir;
+          category = "audio";
+          registerAsSource = true;
+        } else {
+          destDir = paths.sourcesDir;
+          category = "source";
+          registerAsSource = true;
+        }
+      } else if (rawTarget === "audio") {
+        destDir = paths.audioAssetsDir;
+        category = "audio";
+      } else if (rawTarget === "broll" || rawTarget === "uploads") {
+        destDir = paths.uploadAssetsDir;
+        category = "uploads";
+      } else {
+        // auto: videos -> sources/ (bootstrapping empty projects), audio -> assets/audio/, images -> assets/uploads/
+        if (kind === "video") {
+          destDir = paths.sourcesDir;
+          category = "source";
+          registerAsSource = true;
+        } else if (kind === "audio") {
+          destDir = paths.audioAssetsDir;
+          category = "audio";
+        } else {
+          destDir = paths.uploadAssetsDir;
+          category = "uploads";
+        }
+      }
+
+      const cleanName = sanitizeFileName(
+        file.name,
+        kind === "audio" ? ".mp3" : kind === "image" ? ".png" : ".mp4",
+      );
+      let destPath = path.join(destDir, cleanName);
+      if (existsSync(destPath)) {
+        const parsed = path.parse(cleanName);
+        destPath = path.join(
+          destDir,
+          `${parsed.name}-${Date.now().toString(36)}${parsed.ext}`,
+        );
+      }
+
+      const buffer = Buffer.from(await file.arrayBuffer());
+      await writeFile(destPath, buffer);
+
+      const finalFileName = path.basename(destPath);
+      const relativePath = path
+        .relative(workspaceDir, destPath)
+        .split(path.sep)
+        .join("/");
+
+      if (registerAsSource) {
+        const added = await deps.addSourceClip({
+          workspaceDir,
+          filePath: destPath,
+          role: rawRole ?? (kind === "audio" ? "audio" : "aroll"),
+          copyIntoSources: false,
+        });
+        uploaded.push({
+          fileName: added.clip.fileName,
+          relativePath: added.clip.relativePath,
+          absolutePath: added.clip.absolutePath,
+          kind: added.clip.kind,
+          category: kind === "audio" ? "audio" : "source",
+          ...(added.clip.durationMs > 0
+            ? { durationMs: added.clip.durationMs }
+            : {}),
+          ...(added.clip.width ? { width: added.clip.width } : {}),
+          ...(added.clip.height ? { height: added.clip.height } : {}),
+          url: `/api/media/source-clip/${encodeURIComponent(added.clip.id)}`,
+        });
+      } else {
+        let width: number | undefined;
+        let height: number | undefined;
+        let durationMs: number | undefined;
+        if (kind === "video" || kind === "image") {
+          const probed = await probeAssetFile(destPath).catch(() => null);
+          if (probed) {
+            width = probed.width;
+            height = probed.height;
+            durationMs = probed.durationMs;
+          }
+        }
+        uploaded.push({
+          fileName: finalFileName,
+          relativePath,
+          absolutePath: path.resolve(destPath),
+          kind,
+          category,
+          ...(durationMs && durationMs > 0 ? { durationMs } : {}),
+          ...(width ? { width } : {}),
+          ...(height ? { height } : {}),
+          url: `/api/media/assets/${category}/${encodeURIComponent(finalFileName)}`,
+        });
+      }
+    }
+
+    notifyStateChanged("media_upload");
+    return c.json({
+      uploaded,
+      state: await buildWorkspaceState(threadId),
+    });
+  });
+
   app.get("/api/compositions/:name/preview/*", async (c) => {
     const compName = sanitizeCompositionName(c.req.param("name"));
     const prefix = `/api/compositions/${c.req.param("name")}/preview/`;
@@ -711,8 +1170,6 @@ export function createVehStudioApp(
       throw new StudioHttpError(404, "Composition file not found.");
     }
 
-    // Verify realpath stays inside composition dir OR (for read-only media/ links)
-    // inside the workspace or the project's sourcePath.
     const realComp = await realpath(compDir);
     const realTarget = await realpath(targetPath);
     const normalizedRel = path.posix.normalize(rawRel.replace(/\\/g, "/"));
@@ -728,15 +1185,132 @@ export function createVehStudioApp(
       const realSource = existsSync(manifest.sourcePath)
         ? await realpath(manifest.sourcePath)
         : path.resolve(manifest.sourcePath);
-      if (
-        !isSubPath(realWs, realTarget) &&
-        realTarget !== realSource
-      ) {
+      if (!isSubPath(realWs, realTarget) && realTarget !== realSource) {
         throw new StudioHttpError(403, HYPERFRAMES_BOUNDARY_ERROR);
       }
     }
 
     return streamFileWithRange(realTarget, c.req.header("range"));
+  });
+
+  // --- Multi-Clip Source Management ---
+
+  app.post("/api/sources/scan", async (c) => {
+    const sources = await deps.scanWorkspaceSources(workspaceDir);
+    notifyStateChanged("sources_scan");
+    return c.json({ sources, state: await buildWorkspaceState() });
+  });
+
+  app.post("/api/sources/reorder", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      clipIds?: string[];
+    };
+    if (!Array.isArray(body.clipIds)) {
+      throw new StudioHttpError(400, "clipIds array is required.");
+    }
+    const sources = await deps.reorderSourceClips(workspaceDir, body.clipIds);
+    notifyStateChanged("sources_reorder");
+    return c.json({ sources, state: await buildWorkspaceState() });
+  });
+
+  app.patch("/api/sources/:id", async (c) => {
+    const clipId = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      role?: SourceClipRole;
+      label?: string;
+      inMs?: number;
+      outMs?: number;
+    };
+    const sources = await deps.updateSourceClip(workspaceDir, clipId, body);
+    notifyStateChanged(`sources_update:${clipId}`);
+    return c.json({ sources, state: await buildWorkspaceState() });
+  });
+
+  app.delete("/api/sources/:id", async (c) => {
+    const clipId = c.req.param("id");
+    const sources = await deps.removeSourceClip(workspaceDir, clipId);
+    notifyStateChanged(`sources_remove:${clipId}`);
+    return c.json({ sources, state: await buildWorkspaceState() });
+  });
+
+  app.post("/api/sources/assemble", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      clipIds?: string[];
+      quality?: "working" | "source";
+      width?: number;
+      height?: number;
+      fps?: number;
+      label?: string;
+    };
+    const lock = jobLock.acquire(
+      "assemble_clips",
+      "Assembling source clips into timeline",
+    );
+    notifyJobUpdated();
+    try {
+      const result = await deps.assembleClips({
+        workspaceDir,
+        clipIds: body.clipIds,
+        quality: body.quality,
+        width: body.width,
+        height: body.height,
+        fps: body.fps,
+        label: body.label,
+      });
+      notifyStateChanged("sources_assemble");
+      return c.json({ result, state: await buildWorkspaceState() });
+    } finally {
+      lock.release();
+      notifyJobUpdated();
+    }
+  });
+
+  // --- Pro Voice Cleanup & Audio Mastering ---
+
+  app.post("/api/audio/enhance", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      provider?: AudioEnhanceProvider;
+      preset?: AudioEnhancePreset;
+      settings?: Partial<AudioEnhanceSettings>;
+      musicPath?: string;
+      musicVolumeDb?: number;
+      musicDucking?: boolean;
+      musicFadeInMs?: number;
+      musicFadeOutMs?: number;
+      sfx?: AudioSfxCue[];
+      baseVersionId?: string;
+      label?: string;
+    };
+    const labelProvider =
+      body.provider === "elevenlabs" ||
+      (body.provider !== "local" &&
+        hasElevenLabsApiKey([workspaceDir, process.cwd()]))
+        ? "ElevenLabs Voice Isolation"
+        : `local audio (${body.preset ?? "clean_voice"})`;
+    const lock = jobLock.acquire("enhance_audio", `Enhancing voice · ${labelProvider}`);
+    notifyJobUpdated();
+    try {
+      const result = await deps.enhanceAudio({
+        workspaceDir,
+        provider: body.provider,
+        preset: body.preset,
+        settings: body.settings,
+        musicPath: body.musicPath,
+        musicVolumeDb: body.musicVolumeDb,
+        musicDucking: body.musicDucking,
+        musicFadeInMs: body.musicFadeInMs,
+        musicFadeOutMs: body.musicFadeOutMs,
+        sfx: body.sfx,
+        baseVersionId: body.baseVersionId,
+        label: body.label,
+        commit: true,
+      });
+      notifyStateChanged("audio_enhance");
+      return c.json({ result, state: await buildWorkspaceState() });
+    } finally {
+      lock.release();
+      notifyJobUpdated();
+    }
   });
 
   // --- Version Tree Mutations ---
@@ -897,7 +1471,88 @@ export function createVehStudioApp(
     }
   });
 
-  // --- B-Roll Mutations & Render ---
+  // --- B-Roll Sourcing, Mutations & Render ---
+
+  app.post("/api/broll/search", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      query?: string;
+      provider?: StockProviderChoice;
+      kind?: "video" | "image";
+      layout?: BrollLayout;
+      orientation?: StockOrientation;
+      aspect?: string;
+      limit?: number;
+    };
+    if (!body.query?.trim()) {
+      throw new StudioHttpError(400, "query is required.");
+    }
+    const result = await deps.searchStockBroll({
+      query: body.query.trim(),
+      workspaceDir: existsSync(workspacePaths(workspaceDir).projectJson)
+        ? workspaceDir
+        : undefined,
+      provider: body.provider,
+      kind: body.kind,
+      layout: body.layout,
+      orientation: body.orientation,
+      aspect: body.aspect,
+      limit: body.limit ?? 8,
+    });
+    return c.json({ result });
+  });
+
+  app.post("/api/broll/download", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      url?: string;
+      fileName?: string;
+    };
+    if (!body.url?.trim()) {
+      throw new StudioHttpError(400, "url is required.");
+    }
+    const result = await deps.downloadStockBroll({
+      workspaceDir,
+      url: body.url.trim(),
+      fileName: body.fileName,
+    });
+    notifyStateChanged("broll_download");
+    return c.json({ result, state: await buildWorkspaceState() });
+  });
+
+  app.post("/api/broll/capture-web", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      url?: string;
+      mode?: "video" | "image";
+      durationSec?: number;
+      scrollPx?: number;
+      width?: number;
+      height?: number;
+      name?: string;
+      actions?: WebCaptureAction[];
+    };
+    if (!body.url?.trim()) {
+      throw new StudioHttpError(400, "url is required.");
+    }
+    const lock = jobLock.acquire("capture_web", `Capturing ${body.url.trim()}`);
+    notifyJobUpdated();
+    try {
+      const result = await deps.captureWebBroll({
+        workspaceDir,
+        url: body.url.trim(),
+        mode: body.mode ?? "video",
+        durationSec: body.durationSec ?? 5,
+        scrollPx: body.scrollPx,
+        width: body.width ?? 450,
+        height: body.height ?? 800,
+        fileName: body.name,
+        actions: body.actions,
+      });
+      notifyStateChanged("broll_capture_web");
+      return c.json({ result, state: await buildWorkspaceState() });
+    } finally {
+      lock.release();
+      notifyJobUpdated();
+    }
+  });
 
   app.post("/api/broll/ops", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -1080,28 +1735,114 @@ export function createVehStudioApp(
     }
   });
 
-  // --- Agent Chat ---
+  // --- Persistent SQLite Chat Threads & Agent Chat ---
+
+  app.get("/api/chat/threads", (c) => {
+    return c.json({ threads: db.listThreads() });
+  });
+
+  app.post("/api/chat/threads", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      title?: string;
+      agent?: AgentName;
+      model?: string;
+    };
+    const thread = db.createThread({
+      title: body.title,
+      agent: body.agent ?? defaultAgent,
+      model: body.model ?? defaultModel,
+    });
+    notifyStateChanged(`thread_created:${thread.id}`);
+    return c.json({
+      thread,
+      state: await buildWorkspaceState(thread.id),
+    });
+  });
+
+  app.delete("/api/chat/threads/:id", async (c) => {
+    const threadId = c.req.param("id");
+    const deleted = db.deleteThread(threadId);
+    if (!deleted) {
+      throw new StudioHttpError(404, `Thread \`${threadId}\` not found.`);
+    }
+    const nextThread = db.getOrCreateDefaultThread(defaultAgent, defaultModel);
+    notifyStateChanged(`thread_deleted:${threadId}`);
+    return c.json({
+      deleted: true,
+      state: await buildWorkspaceState(nextThread.id),
+    });
+  });
 
   app.post("/api/agent/chat", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       prompt?: string;
       agent?: AgentName;
       model?: string;
+      threadId?: string;
       baseVersionId?: string;
       label?: string;
       noCommit?: boolean;
+      attachments?: Array<string | StudioChatAttachment>;
     };
     const prompt = body.prompt?.trim();
     if (!prompt) {
       throw new StudioHttpError(400, "prompt is required.");
     }
     const agentName: AgentName = body.agent ?? defaultAgent;
-    const adapter = deps.getAgentAdapter(agentName);
+    let adapter: AgentAdapter;
+    try {
+      adapter = deps.getAgentAdapter(agentName);
+    } catch (err) {
+      throw new StudioHttpError(
+        400,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     if (!adapter.isAvailable()) {
       throw new StudioHttpError(
         400,
         `Agent CLI \`${adapter.name}\` is not available on PATH.`,
       );
+    }
+
+    const thread = body.threadId
+      ? db.getThread(body.threadId)
+      : db.getOrCreateDefaultThread(agentName, body.model ?? defaultModel);
+    if (!thread) {
+      throw new StudioHttpError(404, `Chat thread \`${body.threadId}\` not found.`);
+    }
+
+    const priorMessages = db.listMessages(thread.id);
+    const conversationHistory: ConversationTurn[] = priorMessages
+      .filter(
+        (m) =>
+          m.role === "user" ||
+          (m.role === "assistant" && m.status === "completed" && m.text.trim().length > 0),
+      )
+      .slice(-10)
+      .map((m) => ({ role: m.role, text: m.text }));
+
+    const resumeSessionId =
+      thread.agent === agentName && thread.agentSessionId
+        ? thread.agentSessionId
+        : undefined;
+
+    if (
+      priorMessages.length === 0 &&
+      (thread.title === "Main chat" || thread.title === "New chat")
+    ) {
+      db.updateThread(thread.id, {
+        title: autoTitleFromPrompt(prompt),
+        agent: agentName,
+        model: body.model ?? defaultModel ?? null,
+      });
+    } else if (thread.agent !== agentName) {
+      // Agent switched within the same thread -> reset native session id and rely on history.
+      db.updateThread(thread.id, {
+        agent: agentName,
+        model: body.model ?? defaultModel ?? null,
+        agentSessionId: null,
+      });
     }
 
     const lock = jobLock.acquire(
@@ -1111,54 +1852,139 @@ export function createVehStudioApp(
     );
     notifyJobUpdated();
 
-    const base = await resolveBaseVersion(workspaceDir, body.baseVersionId);
-    const beforeHeadId = base.tree.headId;
-    const beforeNextId = base.tree.nextId;
+    const paths = workspacePaths(workspaceDir);
+    const hasAttachments =
+      Array.isArray(body.attachments) && body.attachments.length > 0;
+    const hasProjectBefore = existsSync(paths.projectJson);
+    const cachedSources = await readSourceClipsDocument(workspaceDir);
+    const sources =
+      cachedSources ??
+      (!hasProjectBefore || hasAttachments
+        ? await deps.scanWorkspaceSources(workspaceDir)
+        : {
+            version: 1 as const,
+            updatedAt: new Date().toISOString(),
+            primaryClipId: null,
+            clips: [],
+          });
+    const allAssets = hasAttachments
+      ? await listWorkspaceAssets(workspaceDir, sources)
+      : [];
+
+    // Resolve any attached media references.
+    const resolvedAttachments: StudioChatAttachment[] = [];
+    const attachedForAgent: AttachedMediaReference[] = [];
+    if (Array.isArray(body.attachments)) {
+      for (const att of body.attachments) {
+        if (typeof att === "string") {
+          const found = allAssets.find(
+            (a) => a.relativePath === att || a.absolutePath === att,
+          );
+          if (found) {
+            resolvedAttachments.push({
+              fileName: found.fileName,
+              relativePath: found.relativePath,
+              absolutePath: found.absolutePath,
+              kind: found.kind,
+              category: found.category,
+              durationMs: found.durationMs,
+              width: found.width,
+              height: found.height,
+              url: found.url,
+            });
+            attachedForAgent.push({
+              path: found.absolutePath,
+              fileName: found.fileName,
+              kind: found.kind,
+              role: found.category,
+              durationMs: found.durationMs,
+              width: found.width,
+              height: found.height,
+            });
+          }
+        } else if (att && typeof att === "object" && att.absolutePath) {
+          resolvedAttachments.push(att);
+          attachedForAgent.push({
+            path: att.absolutePath,
+            fileName: att.fileName,
+            kind: att.kind,
+            role: att.category,
+            durationMs: att.durationMs,
+            width: att.width,
+            height: att.height,
+          });
+        }
+      }
+    }
+
+    const base = hasProjectBefore
+      ? await resolveBaseVersion(workspaceDir, body.baseVersionId)
+      : null;
+    const beforeHeadId = base?.tree.headId;
+    const beforeNextId = base?.tree.nextId ?? 0;
     const branchedFromOtherNode =
-      Boolean(body.baseVersionId) && body.baseVersionId !== beforeHeadId;
-    const workingBackup = await backupWorkingState(workspaceDir);
+      Boolean(base) &&
+      Boolean(body.baseVersionId) &&
+      body.baseVersionId !== beforeHeadId;
+    const workingBackup = hasProjectBefore
+      ? await backupWorkingState(workspaceDir)
+      : null;
 
     const userMsg: StudioChatMessage = {
       id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+      threadId: thread.id,
       role: "user",
       agent: agentName,
       model: body.model ?? defaultModel,
-      baseVersionId: base.node.id,
+      ...(base ? { baseVersionId: base.node.id } : {}),
       text: prompt,
       status: "completed",
       timestamp: new Date().toISOString(),
       traces: [],
+      ...(resolvedAttachments.length > 0
+        ? { attachments: resolvedAttachments }
+        : {}),
     };
     const assistantMsg: StudioChatMessage = {
       id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+      threadId: thread.id,
       role: "assistant",
       agent: agentName,
       model: body.model ?? defaultModel,
-      baseVersionId: base.node.id,
+      ...(base ? { baseVersionId: base.node.id } : {}),
       text: "",
       status: "running",
       timestamp: new Date().toISOString(),
       traces: [],
     };
-    chatMessages.push(userMsg, assistantMsg);
-    broadcast({ type: "chat_updated", message: userMsg });
-    broadcast({ type: "chat_updated", message: assistantMsg });
+    db.upsertMessage(thread.id, userMsg);
+    db.upsertMessage(thread.id, assistantMsg);
+    broadcast({ type: "chat_updated", threadId: thread.id, message: userMsg });
+    broadcast({
+      type: "chat_updated",
+      threadId: thread.id,
+      message: assistantMsg,
+    });
 
     try {
-      if (branchedFromOtherNode) {
+      if (base && branchedFromOtherNode) {
         await restoreDeclarativeStateForVersion(workspaceDir, base.node.id);
       }
 
-      const manifest = await readProjectManifest(workspaceDir);
-      const paths = workspacePaths(workspaceDir);
-      const baseDetails = await getVersionDetails(workspaceDir, base.node.id);
-      const activeVersionSummary = [
-        `kind=${base.node.kind}`,
-        `lineage=${baseDetails.lineage.join("->")}`,
-        `${formatMsAsSeconds(base.node.metadata.durationMs)}`,
-        `${base.node.metadata.width}x${base.node.metadata.height}`,
-        ...(base.node.label ? [`label="${base.node.label}"`] : []),
-      ].join(", ");
+      const manifest = hasProjectBefore
+        ? await readProjectManifest(workspaceDir)
+        : null;
+      let activeVersionSummary: string | undefined;
+      if (base) {
+        const baseDetails = await getVersionDetails(workspaceDir, base.node.id);
+        activeVersionSummary = [
+          `kind=${base.node.kind}`,
+          `lineage=${baseDetails.lineage.join("->")}`,
+          `${formatMsAsSeconds(base.node.metadata.durationMs)}`,
+          `${base.node.metadata.width}x${base.node.metadata.height}`,
+          ...(base.node.label ? [`label="${base.node.label}"`] : []),
+        ].join(", ");
+      }
 
       const mcpArgs = [
         ...(options.mcpServerArgs ?? []),
@@ -1167,7 +1993,7 @@ export function createVehStudioApp(
         "--prompt",
         prompt,
       ];
-      if (body.baseVersionId) {
+      if (base && body.baseVersionId) {
         mcpArgs.push("--from", base.node.id);
       }
       if (body.label) {
@@ -1177,16 +2003,34 @@ export function createVehStudioApp(
         mcpArgs.push("--no-commit");
       }
 
-      const runResult = await adapter.runEdit({
+      const runResult = lock.signal.aborted
+        ? {
+            agent: agentName,
+            model: body.model ?? defaultModel ?? "default",
+            traces: [],
+            exitCode: 130,
+            aborted: true,
+            finalMessage: "Stopped.",
+            stdout: "",
+            stderr: "",
+          }
+        : await adapter.runEdit({
         workspaceDir,
-        videoPath: manifest.sourcePath,
+        videoPath: manifest?.sourcePath ?? "",
         userPrompt: prompt,
         hasTranscript: existsSync(paths.transcriptJson),
         hasFaces: existsSync(paths.facesJson),
-        activeVersionId: base.node.id,
-        activeVideoPath: base.videoPath,
-        activeVersionSummary,
+        ...(base ? { activeVersionId: base.node.id } : {}),
+        ...(base ? { activeVideoPath: base.videoPath } : {}),
+        ...(activeVersionSummary ? { activeVersionSummary } : {}),
         noCommit: Boolean(body.noCommit),
+        isEmptyProject: !hasProjectBefore,
+        sourceClipCount: sources.clips.length,
+        ...(attachedForAgent.length > 0
+          ? { attachedFiles: attachedForAgent }
+          : {}),
+        ...(resumeSessionId ? { resumeSessionId } : {}),
+        ...(conversationHistory.length > 0 ? { conversationHistory } : {}),
         mcpServerCommand: options.mcpServerCommand ?? process.execPath,
         mcpServerArgs: mcpArgs,
         cwd: workspaceDir,
@@ -1194,8 +2038,10 @@ export function createVehStudioApp(
         signal: lock.signal,
         onTrace: (event) => {
           assistantMsg.traces.push(event);
+          db.appendTrace(assistantMsg.id, event);
           broadcast({
             type: "agent_trace",
+            threadId: thread.id,
             messageId: assistantMsg.id,
             event,
           });
@@ -1205,41 +2051,62 @@ export function createVehStudioApp(
         },
       });
 
-      const { tree: afterTree } = await ensureVersionTree(workspaceDir);
-      const committedNodes = afterTree.nodes.filter((n) => {
-        const num = Number(n.id.replace(/^v/, ""));
-        return Number.isFinite(num) && num >= beforeNextId;
-      });
-
-      if (committedNodes.length === 0 && branchedFromOtherNode) {
-        await restoreWorkingStateBackup(workspaceDir, workingBackup);
+      let committedIds: string[] = [];
+      if (existsSync(paths.projectJson)) {
+        const { tree: afterTree } = await ensureVersionTree(workspaceDir);
+        const committedNodes = afterTree.nodes.filter((n) => {
+          const num = Number(n.id.replace(/^v/, ""));
+          return Number.isFinite(num) && num >= beforeNextId;
+        });
+        committedIds = committedNodes.map((n) => n.id);
+        if (committedIds.length === 0 && branchedFromOtherNode && workingBackup) {
+          await restoreWorkingStateBackup(workspaceDir, workingBackup);
+        }
       }
 
       assistantMsg.model = runResult.model;
       assistantMsg.usage = runResult.usage;
-      assistantMsg.committedVersionIds = committedNodes.map((n) => n.id);
+      assistantMsg.committedVersionIds = committedIds;
       assistantMsg.status = runResult.aborted ? "stopped" : "completed";
       assistantMsg.text = runResult.aborted
         ? "Stopped."
         : runResult.finalMessage || "Completed.";
 
-      broadcast({ type: "chat_updated", message: { ...assistantMsg } });
+      db.upsertMessage(thread.id, assistantMsg);
+      db.updateThread(thread.id, {
+        agent: agentName,
+        model: runResult.model,
+        ...(runResult.threadId ? { agentSessionId: runResult.threadId } : {}),
+      });
+
+      broadcast({
+        type: "chat_updated",
+        threadId: thread.id,
+        message: { ...assistantMsg },
+      });
       notifyStateChanged("agent_chat");
 
       return c.json({
         message: assistantMsg,
-        state: await buildWorkspaceState(),
+        state: await buildWorkspaceState(thread.id),
       });
     } catch (err) {
-      const afterErrTree = await readVersionTree(workspaceDir);
-      if (!afterErrTree || afterErrTree.nextId === beforeNextId) {
-        await restoreWorkingStateBackup(workspaceDir, workingBackup);
+      if (workingBackup) {
+        const afterErrTree = await readVersionTree(workspaceDir);
+        if (!afterErrTree || afterErrTree.nextId === beforeNextId) {
+          await restoreWorkingStateBackup(workspaceDir, workingBackup);
+        }
       }
       const message = err instanceof Error ? err.message : String(err);
       assistantMsg.status = "error";
       assistantMsg.error = message;
       assistantMsg.text = message;
-      broadcast({ type: "chat_updated", message: { ...assistantMsg } });
+      db.upsertMessage(thread.id, assistantMsg);
+      broadcast({
+        type: "chat_updated",
+        threadId: thread.id,
+        message: { ...assistantMsg },
+      });
       throw err;
     } finally {
       lock.release();
@@ -1273,7 +2140,8 @@ export function createVehStudioApp(
       closeStream();
     }
     sseListeners.clear();
+    db.close();
   };
 
-  return { app, jobLock, broadcast, close };
+  return { app, db, jobLock, broadcast, close };
 }

@@ -13,7 +13,7 @@
 - Local web studio UI: React 19 + Vite + Hono loopback server (`127.0.0.1`) composing `@hyperframes/studio` (`0.10.81`, `dockview-react`, UI primitives), `@hyperframes/player` (`0.10.81`), and `@hyperframes/studio-server` (`0.10.81`)
 - Stock B-roll providers: Pixabay REST API (`PIXABAY_API_KEY`) and Pexels REST API (`PEXELS_API_KEY`) loaded from `.env` or environment
 - Agent tool protocol: Model Context Protocol (`@modelcontextprotocol/sdk`) over stdio
-- Agent runtime adapters: local child processes for `codex` and `claude`
+- Agent runtime adapters: local child processes over native CLIs (`codex`, `claude`, `cursor`, `amp`, `goose`) and Agent Client Protocol (ACP v1 over stdio JSON-RPC 2.0) for `opencode`, `antigravity` (`agy`), `gemini`, `copilot`, `kiro`, `droid`, `qwen`, `cline`, `kilo`, `vibe`, `auggie`, `kimi`, `junie`, `devin`, `pi`, and arbitrary `acp:<cmd>` agents
 - Manual proof surface: Linux workstation with `ffmpeg`, `ffprobe`, a real solo talking-head `.mp4`, and `DEEPGRAM_API_KEY`
 
 ## Workspace Packages
@@ -21,6 +21,6 @@
 - `packages/core`: pure TypeScript schemas, word-indexed transcript model, RMS breath/silence/valley analysis, EDL manipulation, and segment planning
 - `packages/media`: `ffprobe`/`ffmpeg` wrappers, PCM extraction, Deepgram transcription client, and frame-accurate rough-cut renderer
 - `packages/mcp-server`: MCP stdio server exposing deterministic workspace, analysis, EDL, and render tools
-- `packages/agents`: pluggable coding agent adapter interface with `codex` and `claude` adapters
+- `packages/agents`: pluggable coding agent adapter interface with native CLI (`codex`, `claude`, `cursor`, `amp`, `goose`) and ACP v1 (`opencode`, `antigravity`, `gemini`, `copilot`, `kiro`, `droid`, `qwen`, `cline`, `kilo`, `vibe`, `auggie`, `kimi`, `junie`, `devin`, `pi`, plus custom `acp:<cmd>`) adapters
 - `apps/cli`: `veh` command-line binary exposing deterministic subcommands, MCP server startup, `veh edit`, and `veh studio`
 - `apps/studio`: local web studio HTTP/SSE server and React 19 dockable browser UI built on `@hyperframes/studio` and `@hyperframes/player`

@@ -5,8 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   applyEdlOps,
+  AudioEnhancePresetSchema,
+  AudioEnhanceProviderSchema,
   BrollLayoutSchema,
   buildVersionTreeHierarchy,
+  type AudioEnhancePreset,
+  type AudioEnhanceProvider,
   type BrollLayout,
   formatCompactTranscript,
   formatMsAsSeconds,
@@ -26,7 +30,9 @@ import {
   type HyperframesTemplate,
 } from "@veh/core";
 import {
+  addSourceClip,
   analyzeVideo,
+  assembleClips,
   assertSafeWorkspaceOutputPath,
   backupWorkingState,
   captureWebBroll,
@@ -34,12 +40,14 @@ import {
   checkoutVersion,
   deleteVersion,
   downloadStockBroll,
+  enhanceAudio,
   ensureProjectWorkspace,
   ensureVersionTree,
   getBrollPlan,
   getVersionAlignedTranscript,
   getVersionDetails,
   initHyperframesComposition,
+  initProjectFolder,
   labelVersion,
   previewHyperframesComposition,
   reframeVideo,
@@ -52,6 +60,7 @@ import {
   resolveVersionVideoPath,
   restoreDeclarativeStateForVersion,
   restoreWorkingStateBackup,
+  scanWorkspaceSources,
   searchStockBroll,
   syncHyperframesContext,
   trackFaces,
@@ -59,7 +68,12 @@ import {
   type StockProviderChoice,
 } from "@veh/media";
 import { startStdioMcpServer } from "@veh/mcp-server";
-import { assertAgentAvailable, getAgentAdapter } from "@veh/agents";
+import {
+  assertAgentAvailable,
+  getAgentAdapter,
+  listAgentInfo,
+  resolveDefaultAgent,
+} from "@veh/agents";
 import { startVehStudioServer } from "@veh/studio";
 
 interface ParsedCli {
@@ -70,6 +84,7 @@ interface ParsedCli {
     out?: string;
     allowOutputs: string[];
     agent: string;
+    agentExplicit: boolean;
     model?: string;
     fps?: number;
     aspect?: string;
@@ -83,7 +98,7 @@ interface ParsedCli {
     rows?: number;
     safeZones: boolean;
     overlays: boolean;
-    provider?: StockProviderChoice;
+    provider?: string;
     kind?: "video" | "image";
     layout?: BrollLayout;
     orientation?: StockOrientation;
@@ -102,6 +117,10 @@ interface ParsedCli {
     noOpen: boolean;
     preserveAudio?: boolean;
     skipCheck: boolean;
+    preset?: AudioEnhancePreset;
+    music?: string;
+    musicDb?: number;
+    noDuck: boolean;
     from?: string;
     label?: string;
     prompt?: string;
@@ -118,10 +137,12 @@ export function parseCliArgs(argv: string[]): ParsedCli {
   const flags: ParsedCli["flags"] = {
     allowOutputs: [],
     agent: "codex",
+    agentExplicit: false,
     safeZones: false,
     overlays: false,
     transparent: false,
     skipCheck: false,
+    noDuck: false,
     noCommit: false,
     noOpen: false,
     noNormalize: false,
@@ -163,7 +184,12 @@ export function parseCliArgs(argv: string[]): ParsedCli {
       }
       flags.allowOutputs.push(next);
     } else if (arg === "--agent" || arg === "-a") {
-      flags.agent = argv[++i] ?? "codex";
+      const next = argv[++i];
+      if (!next) {
+        throw new Error("Missing agent name after --agent");
+      }
+      flags.agent = next;
+      flags.agentExplicit = true;
     } else if (arg === "--model" || arg === "-m") {
       flags.model = argv[++i];
     } else if (arg === "--fps") {
@@ -199,8 +225,16 @@ export function parseCliArgs(argv: string[]): ParsedCli {
       flags.preserveAudio = false;
     } else if (arg === "--skip-check") {
       flags.skipCheck = true;
+    } else if (arg === "--preset") {
+      flags.preset = AudioEnhancePresetSchema.parse(argv[++i]);
+    } else if (arg === "--music") {
+      flags.music = argv[++i];
+    } else if (arg === "--music-db") {
+      flags.musicDb = Number(argv[++i]);
+    } else if (arg === "--no-duck") {
+      flags.noDuck = true;
     } else if (arg === "--provider") {
-      flags.provider = argv[++i] as StockProviderChoice;
+      flags.provider = argv[++i];
     } else if (arg === "--kind") {
       flags.kind = argv[++i] as "video" | "image";
     } else if (arg === "--layout") {
@@ -252,38 +286,84 @@ export function parseCliArgs(argv: string[]): ParsedCli {
 }
 
 const COMMAND_HELP: Record<string, string> = {
+  init: [
+    "veh init — initialize a folder-first project workspace (empty or seeded with one or more video clips)",
+    "",
+    "Usage: veh init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
+    "",
+    "Notes:",
+    "  Creates <folder>/sources/, assets/, versions/, output/, and studio.db.",
+    "  Drop clips into <folder>/sources/ at any time or attach them in `veh studio <folder>`.",
+  ].join("\n"),
+  clips: [
+    "veh clips — list, add, or assemble multiple source clips into a unified timeline",
+    "",
+    "Subcommands:",
+    "  veh clips list <workspace> [--json]",
+    "  veh clips add <workspace> <file> [--label <name>] [--json]",
+    "  veh clips assemble <workspace> [clipId1 clipId2 ...] [--quality working|source] [--label <name>] [--json]",
+  ].join("\n"),
+  audio: [
+    "veh audio — studio voice isolation (ElevenLabs API or local FFmpeg/RNNoise), auto-ducked music & mastering",
+    "",
+    "Usage: veh audio <workspace> [options]",
+    "",
+    "Options:",
+    "      --provider <auto|elevenlabs|local>  Isolation engine (default: auto -> ElevenLabs when ELEVENLABS_API_KEY is set)",
+    "      --preset <isolate_voice|clean_voice|podcast_studio|light_cleanup>  Local FFmpeg cleanup preset (default: clean_voice)",
+    "      --music <file>          Background music track to mix underneath voice",
+    "      --music-db <dB>         Music level in dB (default: -18)",
+    "      --no-duck               Disable automatic voice-triggered music ducking",
+    "      --from <id>             Base version id to enhance (default: active head)",
+    "      --label <name>          Label the committed version",
+    "      --no-commit             Render without committing to versions.json",
+    "  -o, --out <file>            Export copy (or direct target with --no-commit)",
+    "      --json                  Emit structured JSON output",
+  ].join("\n"),
+  agents: [
+    "veh agents — list all supported local coding agents and show which CLIs are installed on PATH",
+    "",
+    "Usage: veh agents [--json]",
+    "",
+    "Notes:",
+    "  Supports built-in CLI & ACP agents (codex, claude, opencode, antigravity/agy, cursor, gemini,",
+    "  copilot, kiro, goose, amp, droid, qwen, cline, kilo, vibe, auggie, kimi, junie, devin, pi)",
+    '  plus any custom ACP agent via `--agent "acp:<command> [args...]"`.',
+  ].join("\n"),
   studio: [
     "veh studio — launch the local browser studio UI for a video or workspace",
     "",
     "Usage: veh studio <video-or-workspace> [options]",
     "",
     "Options:",
-    "  -w, --workspace <dir>       Override .veh workspace directory",
-    "      --port <n>              Local port on 127.0.0.1 (default: 4173)",
-    "      --no-open               Do not automatically open the browser",
-    "  -a, --agent <codex|claude>  Default agent in Agent Chat (default: codex)",
-    "  -m, --model <model>         Default model in Agent Chat",
+    "  -w, --workspace <dir>         Override .veh workspace directory",
+    "      --port <n>                Local port on 127.0.0.1 (default: 4173)",
+    "      --no-open                 Do not automatically open the browser",
+    "  -a, --agent <name|acp:cmd>    Default agent in Agent Chat (auto-detects installed CLI if omitted)",
+    "  -m, --model <model>           Default model in Agent Chat",
     "",
     "Notes:",
     "  Binds strictly to 127.0.0.1 and lazily initializes workspace metadata without calling Deepgram upfront.",
+    "  Run `veh agents` to see installed coding agents.",
   ].join("\n"),
   edit: [
-    "veh edit — run a local coding agent (codex or claude) against a video or workspace",
+    "veh edit — run a local coding agent (CLI or ACP) against a video or workspace",
     "",
     'Usage: veh edit <video-or-workspace> "<prompt>" [options]',
     "",
     "Options:",
-    "  -a, --agent <codex|claude>  Coding agent CLI to drive (default: codex)",
-    "  -m, --model <model>         Model override for the chosen agent",
-    "  -w, --workspace <dir>       Override .veh workspace directory",
-    "      --from <id>             Branch from a specific version id (default: active head)",
-    "      --label <name>          Label any newly committed version",
-    "      --no-commit             Run without committing new version nodes",
-    "  -o, --out <file>            Also copy committed render to <file>",
-    "      --no-normalize          Disable -14 LUFS audio normalization",
-    "      --json                  Emit structured JSON output",
+    "  -a, --agent <name|acp:cmd>    Coding agent to drive (e.g. codex, claude, opencode, antigravity, cursor, gemini, copilot, kiro, goose, amp, droid, qwen, cline, kilo, vibe, auggie, kimi, junie, devin, pi, or `acp:<cmd>`)",
+    "  -m, --model <model>           Model override for the chosen agent",
+    "  -w, --workspace <dir>         Override .veh workspace directory",
+    "      --from <id>               Branch from a specific version id (default: active head)",
+    "      --label <name>            Label any newly committed version",
+    "      --no-commit               Run without committing new version nodes",
+    "  -o, --out <file>              Also copy committed render to <file>",
+    "      --no-normalize            Disable -14 LUFS audio normalization",
+    "      --json                    Emit structured JSON output",
     "",
     "Notes:",
+    "  If --agent is omitted, uses codex when available or the first installed coding agent on PATH.",
     "  A new version node is created only when the agent executes a render tool without --no-commit.",
   ].join("\n"),
   analyze: [
@@ -420,10 +500,20 @@ function usage(): string {
     "  veh <command> [arguments] [options]",
     "  veh help [command]",
     "",
+    "Project Init, Multi-Clip & Audio Mastering:",
+    "  veh init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
+    "      Create a folder-first project workspace (empty or seeded with source videos).",
+    "  veh clips list|add|assemble <workspace> [...]",
+    "      Inspect dropped/attached source clips and stitch multiple takes into one timeline.",
+    "  veh audio <workspace> [--preset isolate_voice|clean_voice|podcast_studio|light_cleanup] [--music <file>] [--music-db <dB>] [--from <id>] [--label <name>] [--json]",
+    "      Neural background-voice removal (RNNoise), foreground gating, vocal polish, and ducked music (-c:v copy).",
+    "",
     "Agent Editing & MCP:",
-    '  veh edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent codex|claude] [--workspace <dir>] [--out <file>] [--model <model>] [--no-normalize] [--json]',
-    "      Drive a local coding agent over MCP; creates a version only when a render runs.",
-    "  veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent codex|claude] [--model <model>]",
+    '  veh edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent <name|acp:cmd>] [--workspace <dir>] [--out <file>] [--model <model>] [--no-normalize] [--json]',
+    "      Drive any local coding agent (CLI or ACP) over MCP; creates a version only when a render runs.",
+    "  veh agents [--json]",
+    "      List all supported coding agents and detect which CLIs are installed on PATH.",
+    "  veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent <name|acp:cmd>] [--model <model>]",
     "      Launch the local browser studio UI on 127.0.0.1:4173 for a single workspace.",
     "  veh mcp [--workspace <dir>] [--from <id>] [--label <name>] [--no-commit] [--allow-output <path>]",
     "      Start the stdio MCP server for external coding agents.",
@@ -529,14 +619,194 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 
   switch (parsed.command) {
+    case "init": {
+      const folder = parsed.positionals[0];
+      if (!folder) {
+        throw new Error(
+          "Usage: veh init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
+        );
+      }
+      const extraClips = parsed.positionals.slice(1);
+      const res = await initProjectFolder({
+        folderPath: folder,
+        sourceFiles: extraClips,
+        copySources: true,
+      });
+      if (parsed.flags.json) {
+        process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      } else {
+        process.stdout.write(
+          [
+            `Project:   ${res.workspaceDir}`,
+            `Sources:   ${res.sources.clips.length} clip(s) (${path.join(res.workspaceDir, "sources")})`,
+            `Status:    ${res.isEmpty ? "empty — drop videos into sources/ or open `veh studio " + folder + "`" : "ready (v0 initialized)"}`,
+          ].join("\n") + "\n",
+        );
+      }
+      return 0;
+    }
+
+    case "clips": {
+      const sub = parsed.positionals[0];
+      const ws = parsed.positionals[1];
+      if (!sub || !ws) {
+        throw new Error(
+          "Usage: veh clips list|add|assemble <workspace> [...]",
+        );
+      }
+      if (sub === "list") {
+        const doc = await scanWorkspaceSources(ws);
+        if (parsed.flags.json) {
+          process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
+        } else {
+          const lines = [
+            `Source clips (${doc.clips.length}):`,
+            ...doc.clips.map(
+              (c) =>
+                `  ${c.id} [${c.role}/${c.kind}] ${c.fileName} — ${formatMsAsSeconds(c.durationMs)}${c.width && c.height ? ` (${c.width}x${c.height})` : ""}`,
+            ),
+          ];
+          process.stdout.write(`${lines.join("\n")}\n`);
+        }
+        return 0;
+      }
+      if (sub === "add") {
+        const file = parsed.positionals[2];
+        if (!file) {
+          throw new Error("Usage: veh clips add <workspace> <file> [--label <name>]");
+        }
+        const res = await addSourceClip({
+          workspaceDir: ws,
+          filePath: file,
+          copyIntoSources: true,
+          label: parsed.flags.label,
+        });
+        if (parsed.flags.json) {
+          process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+        } else {
+          process.stdout.write(
+            `Added ${res.clip.id}: ${res.clip.fileName} (${formatMsAsSeconds(res.clip.durationMs)})\n`,
+          );
+        }
+        return 0;
+      }
+      if (sub === "assemble") {
+        const clipIds = parsed.positionals.slice(2);
+        const res = await assembleClips({
+          workspaceDir: ws,
+          clipIds: clipIds.length > 0 ? clipIds : undefined,
+          quality: parsed.flags.quality,
+          width: parsed.flags.width,
+          height: parsed.flags.height,
+          fps: parsed.flags.fps,
+          label: parsed.flags.label,
+        });
+        if (parsed.flags.json) {
+          process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+        } else {
+          process.stdout.write(
+            [
+              `Assembled: ${res.clipIds.join(" + ")} -> ${res.versionId}`,
+              `Output:    ${res.outputPath}`,
+              `Video:     ${res.width}x${res.height} @ ${res.fps}fps (${formatMsAsSeconds(res.durationMs)})`,
+            ].join("\n") + "\n",
+          );
+        }
+        return 0;
+      }
+      throw new Error(
+        `Unknown clips subcommand \`${sub}\`. Expected list, add, or assemble.`,
+      );
+    }
+
+    case "audio": {
+      const ws = parsed.positionals[0];
+      if (!ws) {
+        throw new Error(
+          "Usage: veh audio <workspace> [--preset isolate_voice|clean_voice|podcast_studio|light_cleanup] [--music <file>]",
+        );
+      }
+      const resolvedOut = parsed.flags.out
+        ? path.resolve(parsed.flags.out)
+        : undefined;
+      const audioProvider: AudioEnhanceProvider | undefined = parsed.flags.provider
+        ? AudioEnhanceProviderSchema.parse(parsed.flags.provider)
+        : undefined;
+      const res = await enhanceAudio({
+        workspaceDir: ws,
+        provider: audioProvider,
+        preset: parsed.flags.preset,
+        musicPath: parsed.flags.music,
+        musicVolumeDb: parsed.flags.musicDb,
+        musicDucking: !parsed.flags.noDuck,
+        baseVersionId: parsed.flags.from,
+        commit: parsed.flags.noCommit ? false : true,
+        label: parsed.flags.label,
+        outputPath: resolvedOut,
+        allowedOutputPaths: resolvedOut ? [resolvedOut] : undefined,
+      });
+      if (parsed.flags.json) {
+        process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      } else {
+        process.stdout.write(
+          [
+            ...(res.versionId
+              ? [`Version:   ${res.versionId} (parent: ${res.parentId})`]
+              : []),
+            `Provider:  ${res.providerUsed === "elevenlabs" ? "ElevenLabs Audio Isolation API" : `Local FFmpeg (${res.preset}, RNNoise: ${res.usedRnnoiseModel ?? "off"}, gate: ${res.gateThresholdDb}dB)`}`,
+            `Output:    ${res.outputPath}`,
+            `Duration:  ${formatMsAsSeconds(res.durationMs)}${res.hasMusic ? " + music bed" : ""}`,
+          ].join("\n") + "\n",
+        );
+      }
+      return 0;
+    }
+
+    case "agents": {
+      const agents = listAgentInfo();
+      const defaultAgent = resolveDefaultAgent();
+      if (parsed.flags.json) {
+        process.stdout.write(
+          `${JSON.stringify({ defaultAgent, agents }, null, 2)}\n`,
+        );
+      } else {
+        const installed = agents.filter((a) => a.available);
+        const missing = agents.filter((a) => !a.available);
+        const fmt = (a: (typeof agents)[number]): string => {
+          const aliasText =
+            a.aliases.length > 0 ? ` (aliases: ${a.aliases.join(", ")})` : "";
+          const status = a.available
+            ? `ready -> ${a.resolvedPath ?? a.binary}`
+            : `not on PATH (${a.binaries.join(" | ")})`;
+          return `  ${a.name.padEnd(13)} [${a.transport.padEnd(3)}] ${a.displayName.padEnd(20)} ${status}${aliasText}`;
+        };
+        const lines = [
+          `Installed coding agents (${installed.length}/${agents.length}):`,
+          ...(installed.length > 0
+            ? installed.map(fmt)
+            : ["  (none detected on PATH)"]),
+          "",
+          `Other supported agents (${missing.length}):`,
+          ...missing.map(fmt),
+          "",
+          'Custom ACP agents: pass --agent "acp:<command> [args...]" to drive any other ACP-compliant CLI.',
+        ];
+        process.stdout.write(`${lines.join("\n")}\n`);
+      }
+      return 0;
+    }
+
     case "studio": {
       const target = parsed.positionals[0];
       if (!target) {
         throw new Error(
-          "Usage: veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent codex|claude] [--model <model>]",
+          "Usage: veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent <name|acp:cmd>] [--model <model>]",
         );
       }
-      const adapter = getAgentAdapter(parsed.flags.agent);
+      const chosenAgent = parsed.flags.agentExplicit
+        ? parsed.flags.agent
+        : resolveDefaultAgent();
+      const adapter = getAgentAdapter(chosenAgent);
       const running = await startVehStudioServer({
         targetPath: target,
         workspaceDir: parsed.flags.workspace,
@@ -904,7 +1174,7 @@ export async function runCli(argv: string[]): Promise<number> {
           }
           const result = await searchStockBroll({
             query,
-            provider: parsed.flags.provider,
+            provider: parsed.flags.provider as StockProviderChoice | undefined,
             kind: parsed.flags.kind,
             workspaceDir: parsed.flags.workspace,
             aspect: parsed.flags.aspect,
@@ -1398,58 +1668,85 @@ export async function runCli(argv: string[]): Promise<number> {
       const prompt = parsed.positionals.slice(1).join(" ").trim();
       if (!target || !prompt) {
         throw new Error(
-          'Usage: veh edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent codex|claude]',
+          'Usage: veh edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent <name|acp:cmd>]',
         );
       }
 
       // Fail fast if requested agent binary is missing before any media work.
-      const adapter = assertAgentAvailable(parsed.flags.agent);
+      const chosenAgent = parsed.flags.agentExplicit
+        ? parsed.flags.agent
+        : resolveDefaultAgent();
+      const adapter = assertAgentAvailable(chosenAgent);
 
       const split = splitVideoOrWorkspace(target, parsed.flags.workspace);
-      let videoPathForInit: string;
-      let workspaceOverride: string | undefined = split.workspaceDir;
+      let wsDir: string;
+      let hasProjectBefore = false;
+      let videoPathForPrompt = "";
+      let hasTranscript = false;
+      let hasFaces = false;
+
       if (split.videoPath) {
-        videoPathForInit = split.videoPath;
+        const ws = await ensureProjectWorkspace({
+          videoPath: split.videoPath,
+          workspaceDir: split.workspaceDir,
+        });
+        wsDir = ws.workspaceDir;
+        hasProjectBefore = true;
+        videoPathForPrompt = ws.manifest.sourcePath;
+        hasTranscript = ws.hasTranscript;
+        hasFaces = ws.hasFaces;
       } else {
-        const existingManifest = await readProjectManifest(split.workspaceDir!);
-        videoPathForInit = existingManifest.sourcePath;
+        const init = await initProjectFolder({
+          folderPath: split.workspaceDir!,
+        });
+        wsDir = init.workspaceDir;
+        if (init.manifest) {
+          const ws = await ensureProjectWorkspace({
+            videoPath: init.manifest.sourcePath,
+            workspaceDir: wsDir,
+          });
+          hasProjectBefore = true;
+          videoPathForPrompt = ws.manifest.sourcePath;
+          hasTranscript = ws.hasTranscript;
+          hasFaces = ws.hasFaces;
+        }
       }
 
-      // Lazily initialize project.json and versions.json without invoking ASR upfront;
-      // the agent calls analyze_video or track_faces only when the prompt needs them.
-      const ws = await ensureProjectWorkspace({
-        videoPath: videoPathForInit,
-        workspaceDir: workspaceOverride,
-      });
-
-      const base = await resolveBaseVersion(ws.workspaceDir, parsed.flags.from);
-      const beforeHeadId = base.tree.headId;
-      const beforeNextId = base.tree.nextId;
-      const workingBackup = await backupWorkingState(ws.workspaceDir);
+      const paths = workspacePaths(wsDir);
+      const sources = await scanWorkspaceSources(wsDir);
+      const base = hasProjectBefore
+        ? await resolveBaseVersion(wsDir, parsed.flags.from)
+        : null;
+      const beforeHeadId = base?.tree.headId;
+      const beforeNextId = base?.tree.nextId ?? 0;
+      const workingBackup = hasProjectBefore
+        ? await backupWorkingState(wsDir)
+        : null;
       const branchedFromOtherNode =
-        Boolean(parsed.flags.from) && parsed.flags.from !== beforeHeadId;
+        Boolean(base) &&
+        Boolean(parsed.flags.from) &&
+        parsed.flags.from !== beforeHeadId;
 
-      if (branchedFromOtherNode) {
-        await restoreDeclarativeStateForVersion(
-          ws.workspaceDir,
-          base.node.id,
-        );
+      if (base && branchedFromOtherNode) {
+        await restoreDeclarativeStateForVersion(wsDir, base.node.id);
       }
 
-      const paths = workspacePaths(ws.workspaceDir);
       const resolvedOut = parsed.flags.out
         ? await assertSafeWorkspaceOutputPath({
-            workspaceDir: ws.workspaceDir,
+            workspaceDir: wsDir,
             outputPath: path.resolve(parsed.flags.out),
-            inputPaths: [ws.manifest.sourcePath, base.videoPath],
+            inputPaths: [
+              ...(videoPathForPrompt ? [videoPathForPrompt] : []),
+              ...(base ? [base.videoPath] : []),
+            ],
             allowedOutputPaths: [path.resolve(parsed.flags.out)],
           })
         : undefined;
 
-      if (parsed.flags.noNormalize && ws.hasTranscript && existsSync(paths.edlJson)) {
+      if (parsed.flags.noNormalize && hasTranscript && existsSync(paths.edlJson)) {
         const [edl, transcript] = await Promise.all([
-          readEdl(ws.workspaceDir),
-          readTranscript(ws.workspaceDir),
+          readEdl(wsDir),
+          readTranscript(wsDir),
         ]);
         const updated = applyEdlOps(
           edl,
@@ -1463,18 +1760,18 @@ export async function runCli(argv: string[]): Promise<number> {
           ],
           "CLI --no-normalize flag",
         );
-        await writeEdl(ws.workspaceDir, updated, true);
+        await writeEdl(wsDir, updated, true);
       }
 
       const mcpServerArgs = [
         selfCliEntrypoint(),
         "mcp",
         "--workspace",
-        ws.workspaceDir,
+        wsDir,
         "--prompt",
         prompt,
       ];
-      if (parsed.flags.from) {
+      if (base && parsed.flags.from) {
         mcpServerArgs.push("--from", base.node.id);
       }
       if (parsed.flags.label) {
@@ -1487,32 +1784,37 @@ export async function runCli(argv: string[]): Promise<number> {
         mcpServerArgs.push("--allow-output", resolvedOut);
       }
 
-      const baseDetails = await getVersionDetails(ws.workspaceDir, base.node.id);
-      const activeVersionSummary = [
-        `kind=${base.node.kind}`,
-        `lineage=${baseDetails.lineage.join("->")}`,
-        `${formatMsAsSeconds(base.node.metadata.durationMs)}`,
-        `${base.node.metadata.width}x${base.node.metadata.height}`,
-        ...(base.node.label ? [`label="${base.node.label}"`] : []),
-      ].join(", ");
+      let activeVersionSummary: string | undefined;
+      if (base) {
+        const baseDetails = await getVersionDetails(wsDir, base.node.id);
+        activeVersionSummary = [
+          `kind=${base.node.kind}`,
+          `lineage=${baseDetails.lineage.join("->")}`,
+          `${formatMsAsSeconds(base.node.metadata.durationMs)}`,
+          `${base.node.metadata.width}x${base.node.metadata.height}`,
+          ...(base.node.label ? [`label="${base.node.label}"`] : []),
+        ].join(", ");
+      }
 
       let agentResult;
       try {
         agentResult = await adapter.runEdit({
-          workspaceDir: ws.workspaceDir,
-          videoPath: ws.manifest.sourcePath,
+          workspaceDir: wsDir,
+          videoPath: videoPathForPrompt,
           userPrompt: prompt,
           outputPath: resolvedOut,
-          hasTranscript: ws.hasTranscript,
-          hasFaces: ws.hasFaces,
+          hasTranscript,
+          hasFaces,
           noNormalize: parsed.flags.noNormalize,
-          activeVersionId: base.node.id,
-          activeVideoPath: base.videoPath,
-          activeVersionSummary,
+          ...(base ? { activeVersionId: base.node.id } : {}),
+          ...(base ? { activeVideoPath: base.videoPath } : {}),
+          ...(activeVersionSummary ? { activeVersionSummary } : {}),
+          isEmptyProject: !hasProjectBefore,
+          sourceClipCount: sources.clips.length,
           noCommit: parsed.flags.noCommit,
           mcpServerCommand: process.execPath,
           mcpServerArgs,
-          cwd: ws.workspaceDir,
+          cwd: wsDir,
           model: parsed.flags.model,
           onTrace: parsed.flags.json
             ? undefined
@@ -1524,21 +1826,50 @@ export async function runCli(argv: string[]): Promise<number> {
               },
         });
       } catch (err) {
-        const afterErrTree = await readVersionTree(ws.workspaceDir);
-        if (!afterErrTree || afterErrTree.nextId === beforeNextId) {
-          await restoreWorkingStateBackup(ws.workspaceDir, workingBackup);
+        if (workingBackup) {
+          const afterErrTree = await readVersionTree(wsDir);
+          if (!afterErrTree || afterErrTree.nextId === beforeNextId) {
+            await restoreWorkingStateBackup(wsDir, workingBackup);
+          }
         }
         throw err;
       }
 
-      const { tree: afterTree } = await ensureVersionTree(ws.workspaceDir);
+      if (!existsSync(paths.projectJson)) {
+        const emptyPayload = {
+          agent: adapter.name,
+          model: agentResult.model,
+          ...(agentResult.threadId ? { threadId: agentResult.threadId } : {}),
+          ...(agentResult.usage ? { usage: agentResult.usage } : {}),
+          workspaceDir: wsDir,
+          committedVersions: [] as string[],
+          agentSummary: agentResult.finalMessage,
+        };
+        if (parsed.flags.json) {
+          process.stdout.write(`${JSON.stringify(emptyPayload, null, 2)}\n`);
+        } else {
+          process.stdout.write(
+            [
+              `Agent:     ${emptyPayload.agent} (model: ${emptyPayload.model})`,
+              `Workspace: ${wsDir} (empty project — no video assembled yet)`,
+              "",
+              emptyPayload.agentSummary,
+            ]
+              .join("\n")
+              .trim() + "\n",
+          );
+        }
+        return 0;
+      }
+
+      const { tree: afterTree } = await ensureVersionTree(wsDir);
       const committedNodes = afterTree.nodes.filter((n) => {
         const num = Number(n.id.replace(/^v/, ""));
         return Number.isFinite(num) && num >= beforeNextId;
       });
 
-      if (committedNodes.length === 0 && branchedFromOtherNode) {
-        await restoreWorkingStateBackup(ws.workspaceDir, workingBackup);
+      if (committedNodes.length === 0 && branchedFromOtherNode && workingBackup) {
+        await restoreWorkingStateBackup(wsDir, workingBackup);
       }
 
       const latestCommitted =
@@ -1546,7 +1877,7 @@ export async function runCli(argv: string[]): Promise<number> {
           ? committedNodes[committedNodes.length - 1]!
           : undefined;
       const latestVideoPath = latestCommitted
-        ? resolveVersionVideoPath(ws.workspaceDir, latestCommitted)
+        ? resolveVersionVideoPath(wsDir, latestCommitted)
         : undefined;
 
       if (resolvedOut && latestVideoPath && !existsSync(resolvedOut)) {
@@ -1554,7 +1885,7 @@ export async function runCli(argv: string[]): Promise<number> {
         await copyFile(latestVideoPath, resolvedOut);
       }
 
-      const manifest = await readProjectManifest(ws.workspaceDir);
+      const manifest = await readProjectManifest(wsDir);
       const outputDurationMs = latestCommitted
         ? latestCommitted.metadata.durationMs
         : undefined;
@@ -1573,8 +1904,8 @@ export async function runCli(argv: string[]): Promise<number> {
         ...(agentResult.threadId ? { threadId: agentResult.threadId } : {}),
         ...(agentResult.tracePath ? { tracePath: agentResult.tracePath } : {}),
         ...(agentResult.usage ? { usage: agentResult.usage } : {}),
-        workspaceDir: ws.workspaceDir,
-        baseVersionId: base.node.id,
+        workspaceDir: wsDir,
+        ...(base ? { baseVersionId: base.node.id } : {}),
         headId: afterTree.headId,
         committedVersions: committedNodes.map((n) => n.id),
         ...(latestCommitted ? { versionId: latestCommitted.id } : {}),
