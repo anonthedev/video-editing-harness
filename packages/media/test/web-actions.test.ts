@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { WebCaptureActionsSchema } from "@veh/core";
+import { WebCaptureActionsSchema } from "@shilp/core";
 import { captureWebBroll, readWebCapturePreview, runProcess } from "../src/index.js";
 
 // Three colors let us verify the encoded video shows partial text as well as
@@ -44,7 +44,7 @@ let workspaceDir: string;
 let url: string;
 
 beforeAll(async () => {
-  workspaceDir = await mkdtemp(path.join(os.tmpdir(), "veh-actions-"));
+  workspaceDir = await mkdtemp(path.join(os.tmpdir(), "shilp-actions-"));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;

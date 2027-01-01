@@ -11,8 +11,8 @@ import {
   type PlaywrightAssetRenderer,
   type StockMediaClient,
   type Transcriber,
-} from "@veh/media";
-import { createVehMcpServer } from "../src/index.js";
+} from "@shilp/media";
+import { createShilpMcpServer } from "../src/index.js";
 
 const tempDirs: string[] = [];
 
@@ -25,7 +25,7 @@ afterEach(async () => {
 
 describe("MCP server tool surface", () => {
   it("registers and invokes all twenty-five editing, versioning, face-tracking, B-roll, HyperFrames, and media tools against a workspace", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-mcp-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-mcp-"));
     tempDirs.push(dir);
     const inputMp4 = path.join(dir, "clip.mp4");
 
@@ -86,7 +86,7 @@ describe("MCP server tool surface", () => {
 
     const stubStockClient: StockMediaClient = {
       async search({ query, kind, workspaceDir, aspect, layout }) {
-        expect(workspaceDir).toBe(path.join(dir, "clip.veh"));
+        expect(workspaceDir).toBe(path.join(dir, "clip.shilp"));
         expect(aspect).toBe("4:3");
         expect(layout).toBe("cutaway");
         return {
@@ -213,15 +213,15 @@ describe("MCP server tool surface", () => {
       async preview() {},
     };
 
-    const server = createVehMcpServer({
+    const server = createShilpMcpServer({
       transcriber: stubTranscriber,
       faceDetector: stubFaceDetector,
       stockClient: stubStockClient,
-      defaultWorkspaceDir: path.join(dir, "clip.veh"),
+      defaultWorkspaceDir: path.join(dir, "clip.shilp"),
       playwrightRenderer: stubPlaywright,
       hyperframesRunner: stubHyperframes,
     });
-    const client = new Client({ name: "veh-test-client", version: "0.0.1" });
+    const client = new Client({ name: "shilp-test-client", version: "0.0.1" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 
     await Promise.all([
@@ -241,6 +241,9 @@ describe("MCP server tool surface", () => {
       "check_hyperframes",
       "download_stock_broll",
       "enhance_audio",
+      "export_subtitles",
+      "export_video",
+      "extract_thumbnail",
       "get_broll_plan",
       "get_edl",
       "get_transcript",
@@ -673,7 +676,7 @@ describe("MCP server tool surface", () => {
     await client.close();
 
     // Verify defaultCommit: false (--no-commit) suppresses version creation over MCP
-    const noCommitServer = createVehMcpServer({
+    const noCommitServer = createShilpMcpServer({
       transcriber: stubTranscriber,
       faceDetector: stubFaceDetector,
       stockClient: stubStockClient,
@@ -681,7 +684,7 @@ describe("MCP server tool surface", () => {
       defaultCommit: false,
     });
     const noCommitClient = new Client({
-      name: "veh-no-commit-client",
+      name: "shilp-no-commit-client",
       version: "0.0.1",
     });
     const [ncClientTransport, ncServerTransport] =

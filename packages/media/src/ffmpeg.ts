@@ -6,7 +6,7 @@ import type {
   MediaMetadata,
   PlannedSegment,
   RenderOptions,
-} from "@veh/core";
+} from "@shilp/core";
 
 export const MISSING_FFMPEG_ERROR =
   "ffmpeg and ffprobe are required on PATH.";
@@ -14,11 +14,11 @@ export const NO_AUDIO_STREAM_ERROR = "No audio stream found in input video.";
 
 /**
  * Returns a desktop-safe FFmpeg thread count so heavy H.264/4K encodes do not
- * saturate every CPU core and freeze the OS compositor. Honors `VEH_FFMPEG_THREADS`.
+ * saturate every CPU core and freeze the OS compositor. Honors `SHILP_FFMPEG_THREADS`.
  */
 export function computeSafeFfmpegThreads(
   cpuCount = Math.max(1, os.cpus().length),
-  envOverride = process.env.VEH_FFMPEG_THREADS,
+  envOverride = process.env.SHILP_FFMPEG_THREADS,
 ): number {
   if (envOverride !== undefined && envOverride.trim() !== "") {
     const parsed = Number(envOverride.trim());
@@ -594,44 +594,39 @@ export async function renderSegmentsWithFfmpeg(params: {
 
   const safeThreads = computeSafeFfmpegThreads();
   const absSource = path.resolve(params.sourcePath);
+  const { runFfmpegEncodeWithFallback } = await import("./hwaccel.js");
 
-  await runProcess("ffmpeg", [
-    "-y",
-    "-v",
-    "error",
-    "-threads",
-    String(safeThreads),
-    "-an",
-    "-i",
-    absSource,
-    "-vn",
-    "-i",
-    absSource,
-    "-filter_complex_script",
-    path.resolve(params.filterScriptPath),
-    "-map",
-    built.videoOutLabel,
-    "-map",
-    built.audioOutLabel,
-    "-fps_mode",
-    "cfr",
-    "-c:v",
-    "libx264",
-    "-threads",
-    String(safeThreads),
-    "-preset",
-    "fast",
-    "-crf",
-    "18",
-    "-pix_fmt",
-    "yuv420p",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
-    "-shortest",
-    "-movflags",
-    "+faststart",
-    path.resolve(params.outputPath),
-  ]);
+  await runFfmpegEncodeWithFallback({
+    threads: safeThreads,
+    buildArgs: (encSpec) => [
+      "-y",
+      "-v",
+      "error",
+      "-threads",
+      String(safeThreads),
+      "-an",
+      "-i",
+      absSource,
+      "-vn",
+      "-i",
+      absSource,
+      "-filter_complex_script",
+      path.resolve(params.filterScriptPath),
+      "-map",
+      built.videoOutLabel,
+      "-map",
+      built.audioOutLabel,
+      "-fps_mode",
+      "cfr",
+      ...encSpec.videoArgs,
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+      "-shortest",
+      "-movflags",
+      "+faststart",
+      path.resolve(params.outputPath),
+    ],
+  });
 }

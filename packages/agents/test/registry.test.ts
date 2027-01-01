@@ -35,92 +35,101 @@ describe("agent adapter registry, tracing, and availability", () => {
 
     const codexArgs = (codex as CodexAdapter).buildArgs(
       {
-        workspaceDir: "/tmp/demo.veh",
+        workspaceDir: "/tmp/demo.shilp",
         videoPath: "/tmp/demo.mp4",
         userPrompt: "Cut umms",
         mcpServerCommand: "/usr/bin/node",
         mcpServerArgs: ["/app/cli.js", "mcp"],
       },
-      "/tmp/demo.veh/.cache/last.txt",
+      "/tmp/demo.shilp/.cache/last.txt",
     );
     expect(codexArgs).toContain("exec");
     expect(codexArgs).toContain("--json");
     expect(codexArgs).toContain("--ignore-user-config");
     expect(codexArgs).toContain("--skip-git-repo-check");
-    expect(codexArgs).toContain('mcp_servers.veh.command="/usr/bin/node"');
+    expect(codexArgs).toContain('mcp_servers.shilp.command="/usr/bin/node"');
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.render_rough_cut.approval_mode="approve"',
+      'mcp_servers.shilp.tools.render_rough_cut.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.run_ffmpeg.approval_mode="approve"',
+      'mcp_servers.shilp.tools.run_ffmpeg.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.run_ffprobe.approval_mode="approve"',
+      'mcp_servers.shilp.tools.run_ffprobe.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.track_faces.approval_mode="approve"',
+      'mcp_servers.shilp.tools.track_faces.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.reframe_video.approval_mode="approve"',
+      'mcp_servers.shilp.tools.reframe_video.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.render_contact_sheet.approval_mode="approve"',
+      'mcp_servers.shilp.tools.render_contact_sheet.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.search_stock_broll.approval_mode="approve"',
+      'mcp_servers.shilp.tools.search_stock_broll.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.render_html_asset.approval_mode="approve"',
+      'mcp_servers.shilp.tools.render_html_asset.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.render_broll.approval_mode="approve"',
+      'mcp_servers.shilp.tools.render_broll.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.list_versions.approval_mode="approve"',
+      'mcp_servers.shilp.tools.list_versions.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.get_version.approval_mode="approve"',
+      'mcp_servers.shilp.tools.get_version.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.init_hyperframes_composition.approval_mode="approve"',
+      'mcp_servers.shilp.tools.init_hyperframes_composition.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.sync_hyperframes_context.approval_mode="approve"',
+      'mcp_servers.shilp.tools.sync_hyperframes_context.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.read_hyperframes_file.approval_mode="approve"',
+      'mcp_servers.shilp.tools.read_hyperframes_file.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.write_hyperframes_file.approval_mode="approve"',
+      'mcp_servers.shilp.tools.write_hyperframes_file.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.check_hyperframes.approval_mode="approve"',
+      'mcp_servers.shilp.tools.check_hyperframes.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.render_hyperframes.approval_mode="approve"',
+      'mcp_servers.shilp.tools.render_hyperframes.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.enhance_audio.approval_mode="approve"',
+      'mcp_servers.shilp.tools.enhance_audio.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.list_source_clips.approval_mode="approve"',
+      'mcp_servers.shilp.tools.list_source_clips.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.add_source_clip.approval_mode="approve"',
+      'mcp_servers.shilp.tools.add_source_clip.approval_mode="approve"',
     );
     expect(codexArgs).toContain(
-      'mcp_servers.veh.tools.assemble_clips.approval_mode="approve"',
+      'mcp_servers.shilp.tools.assemble_clips.approval_mode="approve"',
+    );
+    expect(codexArgs).toContain(
+      'mcp_servers.shilp.tools.export_video.approval_mode="approve"',
+    );
+    expect(codexArgs).toContain(
+      'mcp_servers.shilp.tools.export_subtitles.approval_mode="approve"',
+    );
+    expect(codexArgs).toContain(
+      'mcp_servers.shilp.tools.extract_thumbnail.approval_mode="approve"',
     );
 
     const claudeArgs = (claude as ClaudeAdapter).buildArgs(
       {
-        workspaceDir: "/tmp/demo.veh",
+        workspaceDir: "/tmp/demo.shilp",
         videoPath: "/tmp/demo.mp4",
         userPrompt: "Cut umms",
         mcpServerCommand: "/usr/bin/node",
         mcpServerArgs: ["/app/cli.js", "mcp"],
       },
-      "/tmp/demo.veh/.cache/claude-mcp.json",
+      "/tmp/demo.shilp/.cache/claude-mcp.json",
       "Edit video",
     );
     expect(claudeArgs).toContain("--mcp-config");
@@ -129,46 +138,49 @@ describe("agent adapter registry, tracing, and availability", () => {
     expect(claudeArgs).toContain("stream-json");
     expect(claudeArgs).toContain("--verbose");
     const allowedIdx = claudeArgs.indexOf("--allowedTools");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__run_ffmpeg");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__run_ffprobe");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__track_faces");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__reframe_video");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__render_contact_sheet");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__search_stock_broll");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__capture_web_broll");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__render_html_asset");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__render_broll");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__list_versions");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__get_version");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__run_ffmpeg");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__run_ffprobe");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__track_faces");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__reframe_video");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__render_contact_sheet");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__search_stock_broll");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__capture_web_broll");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__render_html_asset");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__render_broll");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__list_versions");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__get_version");
     expect(claudeArgs[allowedIdx + 1]).toContain(
-      "mcp__veh__init_hyperframes_composition",
+      "mcp__shilp__init_hyperframes_composition",
     );
     expect(claudeArgs[allowedIdx + 1]).toContain(
-      "mcp__veh__sync_hyperframes_context",
+      "mcp__shilp__sync_hyperframes_context",
     );
     expect(claudeArgs[allowedIdx + 1]).toContain(
-      "mcp__veh__read_hyperframes_file",
+      "mcp__shilp__read_hyperframes_file",
     );
     expect(claudeArgs[allowedIdx + 1]).toContain(
-      "mcp__veh__write_hyperframes_file",
+      "mcp__shilp__write_hyperframes_file",
     );
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__check_hyperframes");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__render_hyperframes");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__enhance_audio");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__list_source_clips");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__add_source_clip");
-    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__veh__assemble_clips");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__check_hyperframes");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__render_hyperframes");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__enhance_audio");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__list_source_clips");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__add_source_clip");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__assemble_clips");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__export_video");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__export_subtitles");
+    expect(claudeArgs[allowedIdx + 1]).toContain("mcp__shilp__extract_thumbnail");
 
     const claudeResumeArgs = (claude as ClaudeAdapter).buildArgs(
       {
-        workspaceDir: "/tmp/demo.veh",
+        workspaceDir: "/tmp/demo.shilp",
         videoPath: "/tmp/demo.mp4",
         userPrompt: "Make it punchier",
         resumeSessionId: "sess-42",
         mcpServerCommand: "/usr/bin/node",
         mcpServerArgs: ["/app/cli.js", "mcp"],
       },
-      "/tmp/demo.veh/.cache/claude-mcp.json",
+      "/tmp/demo.shilp/.cache/claude-mcp.json",
       "Make it punchier",
     );
     expect(claudeResumeArgs).toContain("--resume");
@@ -195,7 +207,7 @@ describe("agent adapter registry, tracing, and availability", () => {
     expect(emptyPrompt).toContain("assemble_clips");
 
     const resumePrompt = buildAgentEditPrompt({
-      workspaceDir: "/tmp/demo.veh",
+      workspaceDir: "/tmp/demo.shilp",
       videoPath: "/tmp/demo.mp4",
       userPrompt: "Brighter captions",
       activeVersionId: "v2",
@@ -205,7 +217,7 @@ describe("agent adapter registry, tracing, and availability", () => {
     expect(resumePrompt).not.toContain("Workflow:");
 
     const prompt = buildAgentEditPrompt({
-      workspaceDir: "/tmp/demo.veh",
+      workspaceDir: "/tmp/demo.shilp",
       videoPath: "/tmp/demo.mp4",
       userPrompt: "Speed up 1.5x",
       hasTranscript: false,
@@ -296,12 +308,12 @@ describe("agent adapter registry, tracing, and availability", () => {
 
     // Check CLI arg builders for cursor, amp, goose, and ACP profiles
     const baseInput = {
-      workspaceDir: "/tmp/demo.veh",
+      workspaceDir: "/tmp/demo.shilp",
       videoPath: "/tmp/demo.mp4",
       userPrompt: "Tighten pauses",
       model: "fast-model",
       mcpServerCommand: "/usr/bin/node",
-      mcpServerArgs: ["/app/cli.js", "mcp", "--workspace", "/tmp/my video.veh"],
+      mcpServerArgs: ["/app/cli.js", "mcp", "--workspace", "/tmp/my video.shilp"],
     };
 
     const cursorArgs = (getAgentAdapter("cursor") as CursorAdapter).buildArgs(
@@ -328,7 +340,7 @@ describe("agent adapter registry, tracing, and availability", () => {
 
     const gooseArgs = (getAgentAdapter("goose") as GooseAdapter).buildArgs(
       baseInput,
-      "/tmp/demo.veh/.cache/goose-prompt.md",
+      "/tmp/demo.shilp/.cache/goose-prompt.md",
     );
     expect(gooseArgs).toContain("run");
     expect(gooseArgs).toContain("--no-session");
@@ -339,9 +351,9 @@ describe("agent adapter registry, tracing, and availability", () => {
         "/app/cli.js",
         "mcp",
         "--workspace",
-        "/tmp/my video.veh",
+        "/tmp/my video.shilp",
       ]),
-    ).toBe('/usr/bin/node /app/cli.js mcp --workspace "/tmp/my video.veh"');
+    ).toBe('/usr/bin/node /app/cli.js mcp --workspace "/tmp/my video.shilp"');
 
     const agyArgs = (getAgentAdapter("antigravity") as AcpAgentAdapter).buildArgs(
       baseInput,
@@ -361,12 +373,12 @@ describe("agent adapter registry, tracing, and availability", () => {
 
     const auggieArgs = (getAgentAdapter("auggie") as AcpAgentAdapter).buildArgs(
       baseInput,
-      "/tmp/demo.veh/.cache/auggie-mcp-config.json",
+      "/tmp/demo.shilp/.cache/auggie-mcp-config.json",
     );
     expect(auggieArgs).toEqual([
       "--acp",
       "--mcp-config",
-      "/tmp/demo.veh/.cache/auggie-mcp-config.json",
+      "/tmp/demo.shilp/.cache/auggie-mcp-config.json",
     ]);
 
     // Custom ACP agent spec parsing
@@ -389,7 +401,7 @@ describe("agent adapter registry, tracing, and availability", () => {
   });
 
   it("auto-detects installed default agent and lists availability from PATH", () => {
-    const tmpBin = mkdtempSync(path.join(os.tmpdir(), "veh-agent-path-"));
+    const tmpBin = mkdtempSync(path.join(os.tmpdir(), "shilp-agent-path-"));
     try {
       const opencodeBin = path.join(tmpBin, "opencode");
       const agyBin = path.join(tmpBin, "agy");
@@ -425,14 +437,14 @@ describe("agent adapter registry, tracing, and availability", () => {
         type: "item.started",
         item: {
           type: "mcp_tool_call",
-          server: "veh",
+          server: "shilp",
           tool: "apply_edl_ops",
-          arguments: { workspaceDir: "/tmp/demo.veh" },
+          arguments: { workspaceDir: "/tmp/demo.shilp" },
         },
       }),
     );
     expect(toolCall.events[0]!.kind).toBe("tool_start");
-    expect(toolCall.events[0]!.summary).toContain("veh.apply_edl_ops");
+    expect(toolCall.events[0]!.summary).toContain("shilp.apply_edl_ops");
 
     const completed = parseCodexJsonLine(
       JSON.stringify({
@@ -465,8 +477,8 @@ describe("agent adapter registry, tracing, and availability", () => {
             {
               type: "tool_use",
               id: "tu_1",
-              name: "mcp__veh__get_transcript",
-              input: { workspaceDir: "/tmp/demo.veh" },
+              name: "mcp__shilp__get_transcript",
+              input: { workspaceDir: "/tmp/demo.shilp" },
             },
           ],
         },
@@ -490,7 +502,7 @@ describe("agent adapter registry, tracing, and availability", () => {
       toolMap,
     );
     expect(claudeToolEnd.events[0]!.kind).toBe("tool_end");
-    expect(claudeToolEnd.events[0]!.summary).toContain("mcp__veh__get_transcript");
+    expect(claudeToolEnd.events[0]!.summary).toContain("mcp__shilp__get_transcript");
 
     const ampResult = parseAmpJsonLine(
       JSON.stringify({
@@ -509,7 +521,7 @@ describe("agent adapter registry, tracing, and availability", () => {
         subtype: "started",
         tool_call: {
           mcpToolCall: {
-            args: { toolName: "render_rough_cut", args: { workspaceDir: "/tmp/demo.veh" } },
+            args: { toolName: "render_rough_cut", args: { workspaceDir: "/tmp/demo.shilp" } },
           },
         },
       }),
@@ -535,12 +547,12 @@ describe("agent adapter registry, tracing, and availability", () => {
         kind: "block",
         block: {
           type: "toolRequest",
-          toolCall: { value: { name: "veh__analyze_video", arguments: {} } },
+          toolCall: { value: { name: "shilp__analyze_video", arguments: {} } },
         },
       }),
     );
     expect(gooseTool.events[0]!.kind).toBe("tool_start");
-    expect(gooseTool.events[0]!.summary).toContain("veh__analyze_video");
+    expect(gooseTool.events[0]!.summary).toContain("shilp__analyze_video");
 
     // ACP permission selection & usage extraction
     expect(

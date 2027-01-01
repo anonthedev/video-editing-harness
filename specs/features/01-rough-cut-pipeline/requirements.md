@@ -6,23 +6,23 @@ Analyzes a solo talking-head video, removes filler words, audible breaths, long 
 
 | Command | Behavior |
 | --- | --- |
-| `veh analyze <video>` | Creates or updates the workspace for `<video>`, probes media metadata, computes the RMS energy envelope, transcribes speech with filler words enabled, flags breaths and pauses, initializes a keep-all EDL, and prints the workspace path and summary. |
-| `veh transcript <workspace>` | Prints the compact word-indexed transcript with word ids, filler markers, and flagged pause or breath gaps. |
-| `veh render <workspace>` | Compiles the current EDL into snapped segments and renders `output/rough-cut.mp4` with audio crossfades and loudness normalization. |
-| `veh mcp` | Starts the stdio MCP server exposing the deterministic editing tools to external coding agents. |
-| `veh edit <video> "<prompt>" --agent <name>` | Runs analysis if the workspace has no transcript, starts the chosen local agent (`codex` or `claude`) wired to the workspace editing tools with `<prompt>`, and reports the rendered output path and duration delta. |
+| `shilp analyze <video>` | Creates or updates the workspace for `<video>`, probes media metadata, computes the RMS energy envelope, transcribes speech with filler words enabled, flags breaths and pauses, initializes a keep-all EDL, and prints the workspace path and summary. |
+| `shilp transcript <workspace>` | Prints the compact word-indexed transcript with word ids, filler markers, and flagged pause or breath gaps. |
+| `shilp render <workspace>` | Compiles the current EDL into snapped segments and renders `output/rough-cut.mp4` with audio crossfades and loudness normalization. |
+| `shilp mcp` | Starts the stdio MCP server exposing the deterministic editing tools to external coding agents. |
+| `shilp edit <video> "<prompt>" --agent <name>` | Runs analysis if the workspace has no transcript, starts the chosen local agent (`codex` or `claude`) wired to the workspace editing tools with `<prompt>`, and reports the rendered output path and duration delta. |
 
 ## Defaults and workspace layout
 
 | Setting | Value |
 | --- | --- |
-| Workspace location | `<video-dir>/<video-stem>.veh/` (overridable via `--workspace`) |
+| Workspace location | `<video-dir>/<video-stem>.shilp/` (overridable via `--workspace`) |
 | Rendered output | `output/rough-cut.mp4` inside the workspace (overridable via `--out`) |
 | Speech padding | `50` ms before and after kept speech |
 | Max kept pause | `250` ms between kept words unless overridden per gap |
 | Audio crossfade | `30` ms equal-power (`qsin`) across every cut boundary |
 | Loudness normalization | Enabled by default at `-14` LUFS via two-pass linear `loudnorm` (`--no-normalize` disables it) |
-| Default agent for `veh edit` | `codex` (selectable via `--agent codex` or `--agent claude`) |
+| Default agent for `shilp edit` | `codex` (selectable via `--agent codex` or `--agent claude`) |
 | ASR provider | Deepgram (`nova-3`) with `filler_words=true` and `punctuate=true` |
 | VAD provider | Local Silero VAD v5 (`32` ms neural speech probabilities) combined with `10` ms RMS |
 | API key env var | `DEEPGRAM_API_KEY` loaded from process environment or `.env` |

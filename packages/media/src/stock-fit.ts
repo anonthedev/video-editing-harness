@@ -1,4 +1,4 @@
-import { parseAspectRatio, readProjectManifest, type BrollLayout } from "@veh/core";
+import { parseAspectRatio, readProjectManifest, type BrollLayout } from "@shilp/core";
 import type { SearchStockOptions, StockOrientation } from "./stock.js";
 
 // Allow small differences from rounding or encoding, e.g. 478x850 vs 9:16.

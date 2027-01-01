@@ -13,3 +13,4 @@ export * from "./hyperframes.js";
 export * from "./studio.js";
 export * from "./audio.js";
 export * from "./multiclip.js";
+export * from "./export.js";

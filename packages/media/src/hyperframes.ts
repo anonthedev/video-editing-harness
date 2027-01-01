@@ -37,7 +37,7 @@ import {
   type HyperframesContextDocument,
   type HyperframesRenderMode,
   type HyperframesTemplate,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   assertFfmpegAvailable,
   computeSafeFfmpegThreads,
@@ -327,13 +327,13 @@ function readAvailableMemoryBytes(): number {
 /**
  * Computes a RAM- and resolution-aware `--workers` cap and `--low-memory-mode`
  * flag for `hyperframes render` so 1080p/4K Chrome workers do not exhaust RAM
- * and freeze the host machine. Honors `VEH_HYPERFRAMES_WORKERS`.
+ * and freeze the host machine. Honors `SHILP_HYPERFRAMES_WORKERS`.
  */
 export function computeSafeHyperframesRenderBudget(
   input: HyperframesRenderBudgetInput,
 ): HyperframesRenderBudget {
   const envOverride =
-    input.envWorkersOverride ?? process.env.VEH_HYPERFRAMES_WORKERS;
+    input.envWorkersOverride ?? process.env.SHILP_HYPERFRAMES_WORKERS;
   if (envOverride !== undefined && envOverride.trim() !== "") {
     const parsed = Number(envOverride.trim());
     if (Number.isInteger(parsed) && parsed >= 1) {
@@ -341,7 +341,7 @@ export function computeSafeHyperframesRenderBudget(
       return {
         workers,
         lowMemoryMode: workers === 1,
-        reason: `explicit VEH_HYPERFRAMES_WORKERS=${workers}`,
+        reason: `explicit SHILP_HYPERFRAMES_WORKERS=${workers}`,
       };
     }
   }
@@ -873,7 +873,7 @@ export async function syncHyperframesContext(
   const comp = compositionPaths(ws, name);
   if (!existsSync(comp.dir)) {
     throw new Error(
-      `Composition \`${name}\` does not exist. Run \`veh hf init\` first.`,
+      `Composition \`${name}\` does not exist. Run \`shilp hf init\` first.`,
     );
   }
 
@@ -958,7 +958,7 @@ export async function checkHyperframesComposition(
   const comp = compositionPaths(ws, name);
   if (!existsSync(comp.indexHtml)) {
     throw new Error(
-      `Composition \`${name}\` has no index.html at ${comp.indexHtml}. Run \`veh hf init\` first.`,
+      `Composition \`${name}\` has no index.html at ${comp.indexHtml}. Run \`shilp hf init\` first.`,
     );
   }
 
@@ -989,7 +989,7 @@ export async function previewHyperframesComposition(options: {
   const comp = compositionPaths(ws, name);
   if (!existsSync(comp.indexHtml)) {
     throw new Error(
-      `Composition \`${name}\` has no index.html at ${comp.indexHtml}. Run \`veh hf init\` first.`,
+      `Composition \`${name}\` has no index.html at ${comp.indexHtml}. Run \`shilp hf init\` first.`,
     );
   }
   const runner = options.runner ?? defaultHyperframesRunner;
@@ -1045,7 +1045,7 @@ export async function renderHyperframesComposition(
 
   if (!existsSync(comp.indexHtml)) {
     throw new Error(
-      `Composition \`${name}\` has no index.html at ${comp.indexHtml}. Run \`veh hf init\` first.`,
+      `Composition \`${name}\` has no index.html at ${comp.indexHtml}. Run \`shilp hf init\` first.`,
     );
   }
 

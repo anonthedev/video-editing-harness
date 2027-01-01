@@ -1,4 +1,4 @@
-import type { AgentTraceEvent } from "@veh/agents";
+import type { AgentTraceEvent } from "@shilp/agents";
 import type { StudioChatMessage } from "../../shared/types.js";
 
 export interface AgentToolStep {
@@ -80,8 +80,8 @@ export function normalizeToolName(rawName: string): {
 } {
   const cleaned = rawName
     .trim()
-    .replace(/^mcp__veh__/, "")
-    .replace(/^veh[.:/]/, "")
+    .replace(/^mcp__shilp__/, "")
+    .replace(/^shilp[.:/]/, "")
     .replace(/^mcp\./, "");
 
   if (TOOL_LABELS[cleaned]) {

@@ -13,6 +13,6 @@ startStdioMcpServer(
   allowedOutputPaths.length > 0 ? { allowedOutputPaths } : {},
 ).catch((err: unknown) => {
   const message = err instanceof Error ? err.message : String(err);
-  process.stderr.write(`veh-mcp fatal error: ${message}\n`);
+  process.stderr.write(`shilp-mcp fatal error: ${message}\n`);
   process.exit(1);
 });

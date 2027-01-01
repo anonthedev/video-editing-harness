@@ -27,7 +27,7 @@ export type AgentName = BuiltInAgentName | CustomAcpAgentName;
 
 export type AgentTransport = "cli" | "acp";
 
-export const VEH_MCP_TOOL_NAMES = [
+export const SHILP_MCP_TOOL_NAMES = [
   "analyze_video",
   "get_transcript",
   "get_edl",
@@ -57,6 +57,9 @@ export const VEH_MCP_TOOL_NAMES = [
   "list_source_clips",
   "add_source_clip",
   "assemble_clips",
+  "export_video",
+  "export_subtitles",
+  "extract_thumbnail",
 ] as const;
 
 export interface AgentInfo {
@@ -274,8 +277,8 @@ export function buildAgentEditPrompt(input: {
     : `- Source video (\`v0\`): (not initialized yet — register attached/dropped clips with \`add_source_clip\` and \`assemble_clips\`)`;
 
   return [
-    "You are editing a video using the `veh` MCP tools.",
-    "Use ONLY the `veh` MCP tools directly. Do NOT run raw shell commands, and NEVER modify or overwrite any source video files, `versions.json`, `versions/**`, or `output/current.mp4`.",
+    "You are editing a video using the `shilp` MCP tools.",
+    "Use ONLY the `shilp` MCP tools directly. Do NOT run raw shell commands, and NEVER modify or overwrite any source video files, `versions.json`, `versions/**`, or `output/current.mp4`.",
     "",
     "Context:",
     sourceLine,
@@ -329,8 +332,9 @@ export function buildAgentEditPrompt(input: {
     "5. For voice cleanup, background voice/noise removal, auto-ducked background music, and SFX:",
     "   - Use `enhance_audio` (fast bit-exact `-c:v copy` video passthrough). By default (`provider: \"auto\"`) it uses ElevenLabs Audio Isolation API whenever `ELEVENLABS_API_KEY` is configured for studio-grade background voice & room noise removal, or falls back to offline FFmpeg/RNNoise (`provider: \"local\"`) with presets `isolate_voice`, `clean_voice`, `podcast_studio`, or `light_cleanup`.",
     "   - Pass `musicPath` (with `musicDucking: true` and `musicVolumeDb: -18`) to mix a speech-ducked music bed, and `sfx: [{ path, atMs, volumeDb }]` for timed cues.",
-    "6. For multi-clip projects and folder-first ingest:",
+    "6. For multi-clip projects, folder-first ingest, and final platform exports:",
     "   - Use `list_source_clips` to inspect clips dropped into `sources/` or attached by the user, `add_source_clip` to register new files, and `assemble_clips` to normalize and stitch multiple takes into a unified timeline.",
+    "   - Use `export_video` (presets: `source`, `reels_tiktok`, `youtube_shorts`, `youtube_16_9`, `linkedin_4_5`, `square_1_1` with hardware GPU encoding + optional `.srt`/`.vtt` + thumbnail), `export_subtitles`, and `extract_thumbnail` to deliver final platform-ready assets into `<workspace>/exports/`.",
     "7. For utility media prep (trimming/concatenating raw B-roll clips, speeding up/slowing down, audio mixing, or probing assets):",
     "   - Use `run_ffprobe` (read-only) to inspect codecs, resolution, fps, sample rate, and duration.",
     "   - Use `run_ffmpeg` ONLY for utility clip preparation (write trimmed clips into `assets/web/` or `.cache/`, then call `sync_hyperframes_context` if HyperFrames needs them) or explicit low-level FFmpeg tasks — NEVER for burning `.ass`/`drawtext` captions or `vstack` split-screens.",

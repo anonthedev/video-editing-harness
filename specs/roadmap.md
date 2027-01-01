@@ -4,7 +4,7 @@
   - Ingests a solo talking-head video, transcribes words with fillers preserved, and flags dead air and audible breaths.
   - Represents edits as a word-indexed edit decision list with conversational revisions and deterministic undo.
   - Renders a frame-accurate rough-cut MP4 with RMS-snapped cut points, audio crossfades, and loudness normalization.
-  - Exposes all editing tools over MCP and runs `veh edit` with a chosen local coding agent (`codex` or `claude`).
+  - Exposes all editing tools over MCP and runs `shilp edit` with a chosen local coding agent (`codex` or `claude`).
 - [x] **02 Face Tracking & Reframing** — `specs/features/02-face-tracking-and-reframing/`
   - Detects and tracks speaker faces and 5 facial landmarks locally at `4` fps with zero cloud dependencies, storing tracks in `faces.json`.
   - Reframes videos keeping the source aspect ratio by default (or targeting `9:16`, `1:1`, `4:5`, `16:9`, or custom ratios) with eye-line anchoring, `auto`/`static`/`smooth_follow` camera motion, optional zoom punch-in, and center-crop fallback when no face is found.
@@ -17,16 +17,16 @@
   - Exposes all B-roll sourcing, generation, planning, and rendering tools over CLI and MCP for `codex` and `claude`.
 - [x] **04 Workspace Versioning & Staged Edits** — `specs/features/04-workspace-versioning/`
   - Maintains a rooted version tree (`v0` source root with monotonic immutable ids `v1`, `v2`, ...) in `versions.json` with per-version outputs and declarative state snapshots under `versions/<id>/` and an active `output/current.mp4` symlink.
-  - Commits a new version node only when a render command executes (unless `--no-commit` is passed), letting `veh edit` and standalone renders branch off `head` or `--from <id>` without overwriting or replaying sibling/downstream versions.
-  - Supports `veh versions` (`show`, `label`, `delete` with direct-child reparenting) and `veh checkout` to restore any node's declarative state, while projecting transcript word timestamps onto rough-cut timelines across downstream stages.
+  - Commits a new version node only when a render command executes (unless `--no-commit` is passed), letting `shilp edit` and standalone renders branch off `head` or `--from <id>` without overwriting or replaying sibling/downstream versions.
+  - Supports `shilp versions` (`show`, `label`, `delete` with direct-child reparenting) and `shilp checkout` to restore any node's declarative state, while projecting transcript word timestamps onto rough-cut timelines across downstream stages.
   - Exposes `list_versions`, `get_version`, timeline-aligned `get_transcript`, and version-aware render tools over MCP for `codex` and `claude`.
 - [x] **05 HyperFrames Compositions, Kinetic Captions & Dynamic Overlays** — `specs/features/05-hyperframes/`
   - Scaffolds and manages HTML/CSS/GSAP HyperFrames compositions inside `<workspace>/compositions/<name>/`, auto-exporting `context.json` from feature 04's projected word timings, cached `faces.json` speaker anchor, and workspace assets.
   - Supports `overlay` mode (transparent alpha ProRes 4444 intermediate composited over the active video with bit-exact `-c:a copy` audio) for kinetic captions and callouts, plus `composition` mode for full-screen app demos with animated circular face-bubble PiP and standalone animated scenes.
-  - Gates renders with `hyperframes lint` and `hyperframes check`, supports live local `veh hf preview`, and commits `hyperframes` version nodes with composition snapshots restorable via `veh checkout`.
-  - Exposes six HyperFrames authoring, check, and render tools over CLI (`veh hf`) and MCP for `codex` and `claude`.
+  - Gates renders with `hyperframes lint` and `hyperframes check`, supports live local `shilp hf preview`, and commits `hyperframes` version nodes with composition snapshots restorable via `shilp checkout`.
+  - Exposes six HyperFrames authoring, check, and render tools over CLI (`shilp hf`) and MCP for `codex` and `claude`.
 - [x] **06 Local Web Studio UI** — `specs/features/06-web-studio/`
-  - Launches a loopback-only local browser studio (`veh studio`) on `127.0.0.1:4173` built on HyperFrames Studio dockable panels and the embedded HyperFrames player for a single workspace.
+  - Launches a loopback-only local browser studio (`shilp studio`) on `127.0.0.1:4173` built on HyperFrames Studio dockable panels and the embedded HyperFrames player for a single workspace.
   - Previews committed versions with HTTP range scrubbing, unrendered rough-cut EDL edits via instant client-side skip-playback, live HyperFrames compositions, and toggleable `9:16` safe-zone and face-box overlays.
   - Provides interactive **Version Tree**, **Transcript & EDL**, and **HyperFrames** panels to inspect, edit, check, branch, checkout, and render workspace stages.
   - Streams live `codex` / `claude` agent turns in an **Agent Chat** panel with cancel support and live workspace refresh.

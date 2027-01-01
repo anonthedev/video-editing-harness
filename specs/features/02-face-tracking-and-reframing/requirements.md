@@ -6,9 +6,9 @@ Detects and tracks speaker faces locally across a video, reframes footage to tar
 
 | Command | Behavior |
 | --- | --- |
-| `veh faces <video-or-workspace> [--workspace <dir>] [--fps <n>] [--force] [--json]` | Samples frames from the video, runs local face detection and multi-frame tracking, writes `faces.json` into the workspace, and prints the track summary, primary track id, movement range, and recommended framing mode. |
-| `veh reframe <video-or-workspace> [--workspace <dir>] [--aspect source\|<w:h>] [--mode auto\|static\|smooth_follow] [--zoom <factor>] [--eye-line <ratio>] [--track <id>] [--width <px>] [--height <px>] [--out <file>] [--json]` | Loads `faces.json` (running face tracking first if absent), plans a face-centered crop path for the target aspect ratio and zoom, renders the reframed MP4 without altering source footage, and prints output path, framing mode, and dimensions. |
-| `veh contact-sheet <video-or-workspace> [--workspace <dir>] [--cols <n>] [--rows <n>] [--aspect <w:h>] [--safe-zones] [--overlays] [--out <file>] [--json]` | Renders a timestamped keyframe grid PNG for visual inspection, optionally drawing tracked face boxes, the planned crop window, and `9:16` platform safe-zone margins. |
+| `shilp faces <video-or-workspace> [--workspace <dir>] [--fps <n>] [--force] [--json]` | Samples frames from the video, runs local face detection and multi-frame tracking, writes `faces.json` into the workspace, and prints the track summary, primary track id, movement range, and recommended framing mode. |
+| `shilp reframe <video-or-workspace> [--workspace <dir>] [--aspect source\|<w:h>] [--mode auto\|static\|smooth_follow] [--zoom <factor>] [--eye-line <ratio>] [--track <id>] [--width <px>] [--height <px>] [--out <file>] [--json]` | Loads `faces.json` (running face tracking first if absent), plans a face-centered crop path for the target aspect ratio and zoom, renders the reframed MP4 without altering source footage, and prints output path, framing mode, and dimensions. |
+| `shilp contact-sheet <video-or-workspace> [--workspace <dir>] [--cols <n>] [--rows <n>] [--aspect <w:h>] [--safe-zones] [--overlays] [--out <file>] [--json]` | Renders a timestamped keyframe grid PNG for visual inspection, optionally drawing tracked face boxes, the planned crop window, and `9:16` platform safe-zone margins. |
 
 ## Defaults and workspace layout
 
@@ -17,7 +17,7 @@ Detects and tracks speaker faces locally across a video, reframes footage to tar
 | Face track file | `faces.json` inside `<workspace>/` |
 | Default reframed output | `output/reframed.mp4` inside `<workspace>/` (overridable via `--out` or `outputPath`) |
 | Default contact sheet output | `.cache/contact-sheet.png` inside `<workspace>/` (overridable via `--out` or `outputPath`) |
-| Execution trigger | On demand via `veh faces` / `track_faces`, or automatically by `veh reframe` / `reframe_video` when `faces.json` is absent; `veh analyze` does not run face tracking; `veh edit` initializes `project.json` lazily without running Deepgram transcription upfront so the agent invokes `analyze_video` or `track_faces` only when the prompt needs them |
+| Execution trigger | On demand via `shilp faces` / `track_faces`, or automatically by `shilp reframe` / `reframe_video` when `faces.json` is absent; `shilp analyze` does not run face tracking; `shilp edit` initializes `project.json` lazily without running Deepgram transcription upfront so the agent invokes `analyze_video` or `track_faces` only when the prompt needs them |
 | Face detection model | Bundled local YuNet ONNX (`face_detection_yunet_2023mar.onnx`), CPU inference via `onnxruntime-node` |
 | Frame sampling rate | `4` fps (overridable via `--fps` or `sampleFps`) |
 | Detection confidence threshold | `0.6` |
@@ -59,7 +59,7 @@ Detects and tracks speaker faces locally across a video, reframes footage to tar
 
 | Condition | Result |
 | --- | --- |
-| `veh contact-sheet` or `render_contact_sheet` runs with defaults | Samples `cols × rows` evenly spaced frames across the video, burns each frame's timestamp (`MM:SS.s`), tiles them into a single PNG, and returns the PNG path and sampled timestamps. |
+| `shilp contact-sheet` or `render_contact_sheet` runs with defaults | Samples `cols × rows` evenly spaced frames across the video, burns each frame's timestamp (`MM:SS.s`), tiles them into a single PNG, and returns the PNG path and sampled timestamps. |
 | `--overlays` / `drawFaceBoxes: true` is enabled and `faces.json` exists | Draws detected face bounding boxes (highlighting `primaryTrackId`) and the planned crop rectangle on each sampled frame. |
 | `--safe-zones` / `drawSafeZones: true` is enabled | Draws `9:16` Reels/TikTok/Shorts safe-zone guide margins (top `14%`, bottom `20%`, right `15%`, left `4%`) on each tile so agents and creators can inspect framing clearances. |
 
@@ -75,7 +75,7 @@ Detects and tracks speaker faces locally across a video, reframes footage to tar
 
 | State | Result |
 | --- | --- |
-| Machine has no internet connection and no API keys set | Face tracking, reframing, contact-sheet rendering, and `veh edit` visual/FFmpeg requests run locally using the bundled YuNet ONNX model and local FFmpeg without requiring `DEEPGRAM_API_KEY`. |
+| Machine has no internet connection and no API keys set | Face tracking, reframing, contact-sheet rendering, and `shilp edit` visual/FFmpeg requests run locally using the bundled YuNet ONNX model and local FFmpeg without requiring `DEEPGRAM_API_KEY`. |
 | `ffmpeg` or `ffprobe` is missing from `PATH` | Fails immediately with **ffmpeg and ffprobe are required on PATH.** |
 | Input video has no video stream | Fails immediately with **No video stream found in `<path>`.** |
 | Output path targets source footage, an input file, outside the workspace (unless explicitly permitted via `--out`), or protected workspace metadata | Fails immediately without writing any file. |

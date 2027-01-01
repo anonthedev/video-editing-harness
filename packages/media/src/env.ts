@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REPO_ROOT_DIR = path.resolve(
+export const SHILP_REPO_ROOT_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../..",
 );
@@ -10,10 +10,12 @@ const REPO_ROOT_DIR = path.resolve(
 /**
  * Loads KEY=VALUE pairs from a .env file into process.env without overriding
  * variables that are already set in the environment.
+ * When `searchDirs` is omitted, falls back to `[process.cwd(), SHILP_REPO_ROOT_DIR]`.
+ * When `searchDirs` is explicitly provided, only those directories are searched.
  */
-export function loadDotEnv(searchDirs: string[] = [process.cwd()]): void {
+export function loadDotEnv(searchDirs?: string[]): void {
   const seen = new Set<string>();
-  const dirsToSearch = [...searchDirs, REPO_ROOT_DIR];
+  const dirsToSearch = searchDirs ?? [process.cwd(), SHILP_REPO_ROOT_DIR];
 
   for (const dir of dirsToSearch) {
     let current = path.resolve(dir);

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { readProjectManifest, workspacePaths } from "@veh/core";
+import { readProjectManifest, workspacePaths } from "@shilp/core";
 import {
   assertFfmpegAvailable,
   computeSafeFfmpegThreads,

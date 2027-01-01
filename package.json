@@ -1,8 +1,12 @@
 {
-  "name": "video-editing-harness",
+  "name": "shilp",
   "version": "0.0.1",
+  "description": "Local-first short-form video editing harness driven by your existing coding agents (Codex, Claude Code, OpenCode, Antigravity, Cursor, and any ACP/MCP CLI).",
   "private": true,
   "type": "module",
+  "bin": {
+    "shilp": "./apps/cli/dist/index.js"
+  },
   "engines": {
     "node": ">=22.19.0"
   },
@@ -13,7 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "pnpm -r --if-present lint",
-    "veh": "node apps/cli/dist/index.js"
+    "shilp": "node apps/cli/dist/index.js"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

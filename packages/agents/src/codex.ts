@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { ensureWorkspaceLayout, workspacePaths } from "@veh/core";
+import { ensureWorkspaceLayout, workspacePaths } from "@shilp/core";
 import {
   buildAgentEditPrompt,
-  VEH_MCP_TOOL_NAMES,
+  SHILP_MCP_TOOL_NAMES,
   type AgentAdapter,
   type AgentTraceEvent,
   type AgentUsage,
@@ -274,15 +274,15 @@ export class CodexAdapter implements AgentAdapter {
       "-o",
       lastMessagePath,
       "-c",
-      `mcp_servers.veh.command=${tomlString(input.mcpServerCommand)}`,
+      `mcp_servers.shilp.command=${tomlString(input.mcpServerCommand)}`,
       "-c",
-      `mcp_servers.veh.args=${tomlStringArray(input.mcpServerArgs)}`,
+      `mcp_servers.shilp.args=${tomlStringArray(input.mcpServerArgs)}`,
       "-c",
-      "mcp_servers.veh.enabled=true",
+      "mcp_servers.shilp.enabled=true",
     ];
 
-    for (const toolName of VEH_MCP_TOOL_NAMES) {
-      args.push("-c", `mcp_servers.veh.tools.${toolName}.approval_mode="approve"`);
+    for (const toolName of SHILP_MCP_TOOL_NAMES) {
+      args.push("-c", `mcp_servers.shilp.tools.${toolName}.approval_mode="approve"`);
     }
 
     if (effectiveModel) {

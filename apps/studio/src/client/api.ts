@@ -1,4 +1,4 @@
-import type { AgentName } from "@veh/agents";
+import type { AgentName } from "@shilp/agents";
 import type {
   AudioEnhancePreset,
   AudioEnhanceProvider,
@@ -7,16 +7,22 @@ import type {
   BrollLayout,
   BrollOp,
   EdlOp,
+  ExportPlatformPreset,
   HyperframesRenderMode,
   HyperframesTemplate,
   SourceClipRole,
-} from "@veh/core";
+} from "@shilp/core";
 import type {
   StudioAssetItem,
   StudioChatAttachment,
   StudioChatMessage,
   StudioChatThreadSummary,
   StudioCheckResult,
+  StudioDoctorReport,
+  StudioExportFileInfo,
+  StudioExportsOverview,
+  StudioExportVideoPayload,
+  StudioLauncherState,
   StudioWorkspaceState,
 } from "../shared/types.js";
 
@@ -62,11 +68,19 @@ async function parseApiResponse<T>(res: Response): Promise<T> {
   return (parsed ?? {}) as T;
 }
 
+let activeThreadIdProvider: (() => string | null) | null = null;
+
+export function setActiveThreadIdProvider(fn: () => string | null): void {
+  activeThreadIdProvider = fn;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const activeThreadId = activeThreadIdProvider?.();
   const res = await fetch(url, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(activeThreadId ? { "X-Shilp-Thread-Id": activeThreadId } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -164,8 +178,10 @@ export const studioApi = {
     for (const file of files) {
       form.append("files", file, file.name);
     }
+    const activeThreadId = options.threadId ?? activeThreadIdProvider?.() ?? undefined;
     const res = await fetch("/api/media/upload", {
       method: "POST",
+      headers: activeThreadId ? { "X-Shilp-Thread-Id": activeThreadId } : undefined,
       body: form,
     });
     return parseApiResponse<{
@@ -409,4 +425,129 @@ export const studioApi = {
       method: "POST",
       body: JSON.stringify({}),
     }),
+
+  // --- Export Kit ---
+
+  getExports: (preset?: ExportPlatformPreset) =>
+    requestJson<StudioExportsOverview>(
+      preset
+        ? `/api/exports?preset=${encodeURIComponent(preset)}`
+        : "/api/exports",
+    ),
+
+  exportVideo: (payload: StudioExportVideoPayload) =>
+    requestJson<{
+      result: {
+        outputPath: string;
+        relativePath: string;
+        versionId: string;
+        preset: string;
+        encoderUsed: string;
+        hardwareAccelerated: boolean;
+        width: number;
+        height: number;
+        durationMs: number;
+        sizeBytes: number;
+        srtPath?: string;
+        vttPath?: string;
+        thumbnailPath?: string;
+      };
+      exports: StudioExportFileInfo[];
+    }>("/api/export/video", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  exportSubtitles: (options: {
+    versionId?: string;
+    format?: "srt" | "vtt" | "both";
+    maxWordsPerCue?: number;
+  }) =>
+    requestJson<{
+      result: {
+        versionId: string;
+        cueCount: number;
+        srtPath?: string;
+        vttPath?: string;
+      };
+      exports: StudioExportFileInfo[];
+    }>("/api/export/subtitles", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+
+  extractThumbnail: (options: {
+    versionId?: string;
+    timeMs?: number;
+    width?: number;
+  }) =>
+    requestJson<{
+      result: { timeMs: number; outputPath: string; relativePath: string };
+      thumbnailUrl: string;
+      exports: StudioExportFileInfo[];
+    }>("/api/export/thumbnail", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+
+  // --- Project Launcher & Doctor ---
+
+  getLauncherProjects: () =>
+    requestJson<StudioLauncherState>("/api/launcher/projects"),
+
+  openLauncherProject: (targetPath: string) =>
+    requestJson<{ workspaceDir: string; state: StudioWorkspaceState }>(
+      "/api/launcher/open",
+      {
+        method: "POST",
+        body: JSON.stringify({ targetPath }),
+      },
+    ),
+
+  createLauncherProject: (name: string, parentDir?: string) =>
+    requestJson<{ workspaceDir: string; state: StudioWorkspaceState }>(
+      "/api/launcher/create",
+      {
+        method: "POST",
+        body: JSON.stringify({ name, parentDir }),
+      },
+    ),
+
+  uploadNewLauncherProject: async (
+    files: File[],
+    name?: string,
+    parentDir?: string,
+  ) => {
+    const form = new FormData();
+    if (name?.trim()) form.append("name", name.trim());
+    if (parentDir?.trim()) form.append("parentDir", parentDir.trim());
+    for (const f of files) {
+      form.append("files", f, f.name);
+    }
+    const res = await fetch("/api/launcher/upload-new", {
+      method: "POST",
+      body: form,
+    });
+    return parseApiResponse<{
+      workspaceDir: string;
+      state: StudioWorkspaceState;
+    }>(res);
+  },
+
+  closeLauncherProject: () =>
+    requestJson<{ activeWorkspaceDir: null }>("/api/launcher/close", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+
+  removeRecentProject: (workspaceDir: string) =>
+    requestJson<{ projects: StudioLauncherState["projects"] }>(
+      "/api/launcher/recent",
+      {
+        method: "DELETE",
+        body: JSON.stringify({ workspaceDir }),
+      },
+    ),
+
+  getDoctor: () => requestJson<StudioDoctorReport>("/api/doctor"),
 };

@@ -27,10 +27,10 @@ Fill these in when you run it.
 - Agent CLI: codex-cli 0.180.0 (Node.js v24.4.1)
 - Date: 2026-12-30
 
-- [x] `veh analyze <video.mp4>` creates `<video>.veh/` with `transcript.json`, `rms.json`, and `edl.json` using live Deepgram transcription.
-- [x] `veh edit <video.mp4> "Remove breaths, filler words like um/uh, dead air, and retakes" --agent codex` produces `output/rough-cut.mp4` shorter than the source.
+- [x] `shilp analyze <video.mp4>` creates `<video>.shilp/` with `transcript.json`, `rms.json`, and `edl.json` using live Deepgram transcription.
+- [x] `shilp edit <video.mp4> "Remove breaths, filler words like um/uh, dead air, and retakes" --agent codex` produces `output/rough-cut.mp4` shorter than the source.
 - [x] Playing back `output/rough-cut.mp4` confirms audible breaths and fillers are removed without clipped words, audio pops, or A/V desync.
 
 ## Record
 
-Verified in an isolated scratch copy of `input2.mp4` (`28.61s`, `478×850`, `72` words, `2` fillers, `3` breaths, `3` long pauses). `veh edit --agent codex` committed `v1` and exported `output/rough-cut.mp4` (`20.86s`, `-7.75s` / `-27.1%`, `0` fillers/breaths/long pauses remaining), confirmed via A/V playback and `ffprobe`. All automated tests pass (`20/20` files, `62/62` tests).
+Verified in an isolated scratch copy of `input2.mp4` (`28.61s`, `478×850`, `72` words, `2` fillers, `3` breaths, `3` long pauses). `shilp edit --agent codex` committed `v1` and exported `output/rough-cut.mp4` (`20.86s`, `-7.75s` / `-27.1%`, `0` fillers/breaths/long pauses remaining), confirmed via A/V playback and `ffprobe`. All automated tests pass (`20/20` files, `62/62` tests).

@@ -1,6 +1,6 @@
 # Plan
 
-Extend the existing TypeScript pnpm monorepo from features 01–04 by installing `hyperframes` as a workspace dependency (bumping Node.js runtime requirement to `>=22.19.0`), adding pure HyperFrames context/template/path-boundary helpers in `packages/core`, implementing the HyperFrames CLI runner (`lint`, `check`, `preview`, `render`), transparent alpha overlay compositing, and version-tree composition snapshots in `packages/media`, and exposing `veh hf` CLI commands and six MCP tools approved for `codex` and `claude`. Reuse existing workspace helpers (`packages/core/src/workspace.ts`), version tree lifecycle (`packages/core/src/versions.ts`, `packages/media/src/versions.ts`), FFmpeg guardrails (`packages/media/src/ffmpeg-tools.ts`), MCP server (`packages/mcp-server`), agent adapters (`packages/agents`), and `veh` CLI (`apps/cli`). Do not alter `edl.json`, rough-cut rendering, `faces.json`, `reframe_video`, `render_broll`, or `render_html_asset`.
+Extend the existing TypeScript pnpm monorepo from features 01–04 by installing `hyperframes` as a workspace dependency (bumping Node.js runtime requirement to `>=22.19.0`), adding pure HyperFrames context/template/path-boundary helpers in `packages/core`, implementing the HyperFrames CLI runner (`lint`, `check`, `preview`, `render`), transparent alpha overlay compositing, and version-tree composition snapshots in `packages/media`, and exposing `shilp hf` CLI commands and six MCP tools approved for `codex` and `claude`. Reuse existing workspace helpers (`packages/core/src/workspace.ts`), version tree lifecycle (`packages/core/src/versions.ts`, `packages/media/src/versions.ts`), FFmpeg guardrails (`packages/media/src/ffmpeg-tools.ts`), MCP server (`packages/mcp-server`), agent adapters (`packages/agents`), and `shilp` CLI (`apps/cli`). Do not alter `edl.json`, rough-cut rendering, `faces.json`, `reframe_video`, `render_broll`, or `render_html_asset`.
 
 ## Core schemas, templates, and composition context (`packages/core`)
 
@@ -43,11 +43,11 @@ Extend the existing TypeScript pnpm monorepo from features 01–04 by installing
 ## MCP server, agent adapters, and CLI (`packages/mcp-server`, `packages/agents`, `apps/cli`)
 
 - `packages/mcp-server/src/server.ts`:
-  - Add optional `hyperframesRunner?: HyperframesRunner` to `VehMcpDependencies`.
+  - Add optional `hyperframesRunner?: HyperframesRunner` to `ShilpMcpDependencies`.
   - Register `init_hyperframes_composition`, `sync_hyperframes_context`, `read_hyperframes_file`, `write_hyperframes_file`, `check_hyperframes`, and `render_hyperframes` (propagating `defaultCommit`, `pendingBaseVersionId`, `defaultLabel`, and `defaultPrompt`).
 - `packages/agents/src/codex.ts` and `packages/agents/src/claude.ts`: Approve all six new HyperFrames MCP tools.
 - `packages/agents/src/types.ts`: Update `buildAgentEditPrompt()` with concise guidance on using HyperFrames for kinetic word-highlighted captions (`overlay` mode), full-screen app demos with circular face-bubble PiP that glides out of the way of active UI (`composition` mode + `pip` template), and animated intros/outros/diagrams — reusing `context.json` timings/face anchor and always running `check_hyperframes` before `render_hyperframes`.
-- `apps/cli/src/index.ts`: Add `veh hf` subcommand routing (`init`, `sync`, `check`, `preview`, `render`) plus detailed `veh help hf` documentation.
+- `apps/cli/src/index.ts`: Add `shilp hf` subcommand routing (`init`, `sync`, `check`, `preview`, `render`) plus detailed `shilp help hf` documentation.
 
 ## Tests
 
@@ -58,4 +58,4 @@ Extend the existing TypeScript pnpm monorepo from features 01–04 by installing
 - Verifies `composition` mode renders full MP4, preserves base audio when durations match within `100` ms, marks `transcriptAligned: false` when duration changes by `>100` ms (e.g. intro added), skips commit when `commit: false` (`--no-commit`) or targeting `.cache/`, and restores the snapshotted composition + `./media/` links on `checkoutVersion()`.
 - Registers and invokes all six HyperFrames MCP tools (`init_hyperframes_composition`, `sync_hyperframes_context`, `read_hyperframes_file`, `write_hyperframes_file`, `check_hyperframes`, `render_hyperframes`) over MCP and verifies `codex` and `claude` adapters approve them.
 
-Local machine proofs (not unit tests): upgrading local Node.js to `>=22.19.0`, running `veh hf init` (`overlay` and `pip` templates) on a real versioned workspace copy, verifying `veh hf check` passes via real local `hyperframes` CLI, launching `veh hf preview` in a local browser to scrub kinetic captions and circular face-bubble PiP motion, running `veh hf render` in both `overlay` and `composition` modes (inspecting output contact sheets and audio sync), and running `veh checkout` between versions to verify composition source restoration.
+Local machine proofs (not unit tests): upgrading local Node.js to `>=22.19.0`, running `shilp hf init` (`overlay` and `pip` templates) on a real versioned workspace copy, verifying `shilp hf check` passes via real local `hyperframes` CLI, launching `shilp hf preview` in a local browser to scrub kinetic captions and circular face-bubble PiP motion, running `shilp hf render` in both `overlay` and `composition` modes (inspecting output contact sheets and audio sync), and running `shilp checkout` between versions to verify composition source restoration.

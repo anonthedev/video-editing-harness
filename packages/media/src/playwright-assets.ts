@@ -18,7 +18,7 @@ import {
   WebCaptureActionsSchema,
   type WebCaptureAction,
   workspacePaths,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   inspectWebControls,
   runWebActions,
@@ -238,7 +238,7 @@ export async function captureWebBroll(
   const browser = await launchChromium();
   const tmpVideoDir =
     mode === "video"
-      ? await mkdtemp(path.join(os.tmpdir(), "veh-webcap-"))
+      ? await mkdtemp(path.join(os.tmpdir(), "shilp-webcap-"))
       : undefined;
 
   try {
@@ -414,7 +414,7 @@ export async function renderHtmlAsset(
   const browser = await launchChromium();
   const tmpVideoDir =
     mode === "video"
-      ? await mkdtemp(path.join(os.tmpdir(), "veh-htmlvid-"))
+      ? await mkdtemp(path.join(os.tmpdir(), "shilp-htmlvid-"))
       : undefined;
 
   try {

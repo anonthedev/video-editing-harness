@@ -1,5 +1,5 @@
 import type { Page } from "playwright";
-import type { WebCaptureAction } from "@veh/core";
+import type { WebCaptureAction } from "@shilp/core";
 
 const DEFAULT_KEY_DELAY_MS = 85;
 const DEFAULT_RESULT_HOLD_MS = 1000;

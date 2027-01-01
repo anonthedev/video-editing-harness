@@ -20,19 +20,19 @@ importers:
 
   apps/cli:
     dependencies:
-      '@veh/agents':
+      '@shilp/agents':
         specifier: workspace:*
         version: link:../../packages/agents
-      '@veh/core':
+      '@shilp/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@veh/mcp-server':
+      '@shilp/mcp-server':
         specifier: workspace:*
         version: link:../../packages/mcp-server
-      '@veh/media':
+      '@shilp/media':
         specifier: workspace:*
         version: link:../../packages/media
-      '@veh/studio':
+      '@shilp/studio':
         specifier: workspace:*
         version: link:../studio
 
@@ -50,16 +50,16 @@ importers:
       '@hyperframes/studio-server':
         specifier: 0.10.81
         version: 0.10.81(@types/node@22.20.8)
-      '@veh/agents':
+      '@shilp/agents':
         specifier: workspace:*
         version: link:../../packages/agents
-      '@veh/core':
+      '@shilp/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@veh/mcp-server':
+      '@shilp/mcp-server':
         specifier: workspace:*
         version: link:../../packages/mcp-server
-      '@veh/media':
+      '@shilp/media':
         specifier: workspace:*
         version: link:../../packages/media
       dockview-react:
@@ -99,7 +99,7 @@ importers:
 
   packages/agents:
     dependencies:
-      '@veh/core':
+      '@shilp/core':
         specifier: workspace:*
         version: link:../core
 
@@ -114,10 +114,10 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.11.4
         version: 1.32.3(zod@3.25.76)
-      '@veh/core':
+      '@shilp/core':
         specifier: workspace:*
         version: link:../core
-      '@veh/media':
+      '@shilp/media':
         specifier: workspace:*
         version: link:../media
       zod:
@@ -126,7 +126,7 @@ importers:
 
   packages/media:
     dependencies:
-      '@veh/core':
+      '@shilp/core':
         specifier: workspace:*
         version: link:../core
       avr-vad:

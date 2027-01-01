@@ -1,4 +1,4 @@
-import type { HyperframesRenderMode, HyperframesTemplate } from "@veh/core";
+import type { HyperframesRenderMode, HyperframesTemplate } from "@shilp/core";
 import { useEffect, useState } from "react";
 import { studioApi } from "../api.js";
 import {
@@ -9,39 +9,39 @@ import {
   CodeIcon,
   EyeIcon,
   FilmIcon,
-  LayersIcon,
+  PlusIcon,
   RefreshIcon,
   ShieldCheckIcon,
   SparklesIcon,
 } from "../components/Icons.js";
 import { useStudioStore } from "../store.js";
 
-const TEMPLATE_CARDS: Array<{
+const TEMPLATES: Array<{
   id: HyperframesTemplate;
   title: string;
-  badge: string;
+  tag: string;
   description: string;
 }> = [
   {
     id: "overlay",
     title: "Kinetic Captions",
-    badge: "overlay",
+    tag: "overlay",
     description:
-      "Transparent animated captions & callouts composited over your talking-head video.",
+      "Transparent word-highlighted captions composited over your video.",
   },
   {
     id: "pip",
     title: "Face Bubble + Demo",
-    badge: "pip",
+    tag: "pip",
     description:
-      "Full-screen app or B-roll showcase with your face tracked in a circular bubble.",
+      "Full-screen product or B-roll with tracked circular face bubble.",
   },
   {
     id: "blank",
     title: "Custom Motion Scene",
-    badge: "blank",
+    tag: "blank",
     description:
-      "Blank HTML/CSS/GSAP canvas for animated intros, outros, or title cards.",
+      "Blank HTML/CSS/GSAP canvas for animated intros, cards, or outros.",
   },
 ];
 
@@ -71,6 +71,9 @@ export function HyperframesPanel() {
   const [fileContent, setFileContent] = useState("");
   const [fileDirty, setFileDirty] = useState(false);
   const [fileLoading, setFileLoading] = useState(false);
+  const [pendingSwitchFile, setPendingSwitchFile] = useState<string | null>(null);
+  const [pendingSwitchComp, setPendingSwitchComp] = useState<string | null>(null);
+  const [pendingNewComp, setPendingNewComp] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -78,30 +81,35 @@ export function HyperframesPanel() {
     (c) => c.name === selectedComposition,
   );
 
-  // Reset file viewer when composition changes.
   useEffect(() => {
     setActiveFile(null);
     setFileContent("");
     setFileDirty(false);
+    setPendingSwitchFile(null);
+    setPendingSwitchComp(null);
+    setPendingNewComp(false);
   }, [selectedComposition]);
 
   if (!state) {
     return (
-      <div className="veh-panel">
-        <div className="veh-empty">Loading Captions &amp; Motion…</div>
+      <div className="shilp-panel">
+        <div className="shilp-empty">Loading motion…</div>
       </div>
     );
   }
 
   if (state.isEmpty) {
     return (
-      <div className="veh-panel">
-        <div className="veh-panel-body">
-          <div className="veh-empty">
-            <strong>Add a source video first</strong>
+      <div className="shilp-panel">
+        <div className="shilp-drawer-header">
+          <span className="shilp-drawer-title">Motion</span>
+        </div>
+        <div className="shilp-panel-body">
+          <div className="shilp-empty">
+            <strong>Add footage first</strong>
             <span>
-              Once your footage is loaded, scaffold synced kinetic captions,
-              PiP demos, or animated motion scenes here.
+              Load a source video to scaffold synced captions, PiP demos, or
+              motion graphics.
             </span>
           </div>
         </div>
@@ -111,6 +119,7 @@ export function HyperframesPanel() {
 
   const isDisabled = busy || Boolean(state.activeJob);
   const isLivePreview = previewMode === "hyperframes";
+  const targetBase = branchBaseVersionId ?? state.activeVersion?.id ?? "v0";
 
   const handleCreateComposition = async () => {
     setPanelError(null);
@@ -123,7 +132,11 @@ export function HyperframesPanel() {
       });
       applyServerState(res.state);
       setSelectedComposition(res.result.compositionName);
-      setRenderMode(newTemplate === "pip" || newTemplate === "blank" ? "composition" : "overlay");
+      setRenderMode(
+        newTemplate === "pip" || newTemplate === "blank"
+          ? "composition"
+          : "overlay",
+      );
       setShowCreateForm(false);
       setPreviewMode("hyperframes", true);
       bumpHfPreviewRevision();
@@ -139,9 +152,7 @@ export function HyperframesPanel() {
   };
 
   const handleSyncContext = async () => {
-    if (!selectedComposition) {
-      return;
-    }
+    if (!selectedComposition) return;
     setPanelError(null);
     setBusy(true);
     try {
@@ -150,10 +161,11 @@ export function HyperframesPanel() {
         branchBaseVersionId ?? undefined,
       );
       applyServerState(res.state);
+      setHfCheckResult(null);
       bumpHfPreviewRevision();
       setToast({
         kind: "success",
-        text: "Synced latest video, transcript words & face anchor.",
+        text: `Synced context from ${targetBase}.`,
       });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -163,9 +175,7 @@ export function HyperframesPanel() {
   };
 
   const handleRunCheck = async () => {
-    if (!selectedComposition) {
-      return;
-    }
+    if (!selectedComposition) return;
     setPanelError(null);
     setBusy(true);
     try {
@@ -178,7 +188,7 @@ export function HyperframesPanel() {
       setToast({
         kind: res.result.ok ? "success" : "error",
         text: res.result.ok
-          ? "Composition check passed — ready to export."
+          ? "Check passed — ready to render."
           : `Found ${res.result.lintErrorCount + res.result.checkErrorCount} error(s).`,
       });
     } catch (err) {
@@ -189,9 +199,7 @@ export function HyperframesPanel() {
   };
 
   const handleRender = async () => {
-    if (!selectedComposition) {
-      return;
-    }
+    if (!selectedComposition) return;
     setPanelError(null);
     setBusy(true);
     try {
@@ -204,7 +212,7 @@ export function HyperframesPanel() {
       setBranchBaseVersionId(null);
       setToast({
         kind: "success",
-        text: `Exported & committed ${res.state.activeVersion?.id ?? "new version"}.`,
+        text: `Committed ${res.state.activeVersion?.id ?? "new version"} (motion).`,
       });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -213,14 +221,16 @@ export function HyperframesPanel() {
     }
   };
 
-  const handleOpenFile = async (relPath: string) => {
-    if (!selectedComposition) {
-      return;
-    }
+  const loadFileNow = async (relPath: string) => {
+    if (!selectedComposition) return;
     setPanelError(null);
     setFileLoading(true);
+    setPendingSwitchFile(null);
     try {
-      const res = await studioApi.readHyperframesFile(selectedComposition, relPath);
+      const res = await studioApi.readHyperframesFile(
+        selectedComposition,
+        relPath,
+      );
       setActiveFile(res.filePath);
       setFileContent(res.content);
       setFileDirty(false);
@@ -231,10 +241,17 @@ export function HyperframesPanel() {
     }
   };
 
-  const handleSaveFile = async () => {
-    if (!selectedComposition || !activeFile) {
+  const handleSelectFile = (relPath: string) => {
+    if (relPath === activeFile) return;
+    if (fileDirty) {
+      setPendingSwitchFile(relPath);
       return;
     }
+    void loadFileNow(relPath);
+  };
+
+  const handleSaveFile = async () => {
+    if (!selectedComposition || !activeFile) return;
     setPanelError(null);
     setFileLoading(true);
     try {
@@ -244,8 +261,9 @@ export function HyperframesPanel() {
         fileContent,
       );
       setFileDirty(false);
+      setHfCheckResult(null);
       bumpHfPreviewRevision();
-      setToast({ kind: "success", text: `Saved ${activeFile} & reloaded preview.` });
+      setToast({ kind: "success", text: `Saved ${activeFile} & reloaded live preview.` });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -255,88 +273,88 @@ export function HyperframesPanel() {
 
   if (state.compositions.length === 0 || showCreateForm) {
     return (
-      <div className="veh-panel">
-        <div className="veh-panel-body veh-hf-body">
-          {panelError && <div className="veh-error-banner">{panelError}</div>}
+      <div className="shilp-panel">
+        <div className="shilp-drawer-header">
+          <span className="shilp-drawer-title">
+            {state.compositions.length === 0 ? "Motion" : "New Composition"}
+          </span>
+          <div className="shilp-spacer" />
+          {state.compositions.length > 0 && (
+            <button
+              type="button"
+              className="shilp-btn shilp-btn--ghost shilp-btn--xs"
+              onClick={() => setShowCreateForm(false)}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
 
-          <div className="veh-hf-intro">
-            <div className="veh-hf-intro-head">
-              <LayersIcon size={15} />
-              <strong>
-                {state.compositions.length === 0
-                  ? "Captions & Motion Graphics"
-                  : "New Composition"}
-              </strong>
-              {state.compositions.length > 0 && (
-                <button
-                  type="button"
-                  className="veh-btn veh-btn--ghost veh-btn--xs"
-                  style={{ marginLeft: "auto" }}
-                  onClick={() => setShowCreateForm(false)}
-                >
-                  Cancel
-                </button>
-              )}
+        <div className="shilp-panel-body shilp-drawer-scroll">
+          {panelError && <div className="shilp-error-banner">{panelError}</div>}
+
+          <div className="shilp-drawer-section">
+            <span className="shilp-section-label">
+              {state.compositions.length === 0
+                ? "No HyperFrames compositions yet"
+                : "Choose template"}
+            </span>
+            <div className="shilp-radio-list">
+              {TEMPLATES.map((tpl) => {
+                const selected = newTemplate === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    className={`shilp-radio-row ${selected ? "shilp-radio-row--selected" : ""}`}
+                    onClick={() => setNewTemplate(tpl.id)}
+                  >
+                    <div className="shilp-radio-row-top">
+                      <span className="shilp-radio-title">{tpl.title}</span>
+                      <span className="shilp-chip">{tpl.tag}</span>
+                    </div>
+                    <span className="shilp-radio-desc">{tpl.description}</span>
+                  </button>
+                );
+              })}
             </div>
-            <p className="veh-hf-intro-sub">
-              Pick a starting layout synced to your video &amp; word timings, or
-              ask Agent Chat to design it for you.
-            </p>
           </div>
 
-          <div className="veh-hf-template-grid">
-            {TEMPLATE_CARDS.map((tpl) => {
-              const selected = newTemplate === tpl.id;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  className={`veh-hf-tpl-card ${selected ? "veh-hf-tpl-card--selected" : ""}`}
-                  onClick={() => setNewTemplate(tpl.id)}
-                >
-                  <div className="veh-hf-tpl-top">
-                    <span className="veh-hf-tpl-title">{tpl.title}</span>
-                    <span className="veh-pill">{tpl.badge}</span>
-                  </div>
-                  <span className="veh-hf-tpl-desc">{tpl.description}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="veh-hf-create-row">
+          <div className="shilp-inline-row">
             <input
-              className="veh-input"
+              className="shilp-input"
               aria-label="Composition name"
-              style={{ width: 140 }}
+              style={{ flex: 1 }}
               value={newName}
               placeholder="main"
               onChange={(e) => setNewName(e.target.value)}
             />
             <button
               type="button"
-              className="veh-btn veh-btn--primary"
+              className="shilp-btn shilp-btn--sm"
               disabled={isDisabled}
               onClick={() => void handleCreateComposition()}
             >
-              Create &amp; preview
-            </button>
-            <button
-              type="button"
-              className="veh-btn veh-btn--ghost"
-              disabled={isDisabled}
-              onClick={() =>
-                requestChatPrompt(
-                  newTemplate === "pip"
-                    ? "Create a HyperFrames PiP composition with a circular face bubble and kinetic captions, check it, and render."
-                    : "Create a HyperFrames overlay composition with bold word-highlighted kinetic captions synced to my transcript, check it, and render.",
-                )
-              }
-            >
-              <SparklesIcon size={12} />
-              <span>Ask Agent to build it</span>
+              Create composition
             </button>
           </div>
+
+          <button
+            type="button"
+            className="shilp-btn shilp-btn--ghost shilp-btn--sm"
+            disabled={isDisabled}
+            style={{ alignSelf: "flex-start" }}
+            onClick={() =>
+              requestChatPrompt(
+                newTemplate === "pip"
+                  ? "Create a HyperFrames PiP composition with a circular face bubble and kinetic captions, check it, and render."
+                  : "Create a HyperFrames overlay composition with bold word-highlighted kinetic captions synced to my transcript, check it, and render.",
+              )
+            }
+          >
+            <SparklesIcon size={12} />
+            <span>Ask Agent to build it</span>
+          </button>
         </div>
       </div>
     );
@@ -350,13 +368,21 @@ export function HyperframesPanel() {
     : 0;
 
   return (
-    <div className="veh-panel">
-      <div className="veh-panel-toolbar">
+    <div className="shilp-panel">
+      <div className="shilp-drawer-header">
         <select
-          className="veh-select"
+          className="shilp-select shilp-select--compact"
           aria-label="Composition"
           value={selectedComposition ?? ""}
-          onChange={(e) => setSelectedComposition(e.target.value)}
+          onChange={(e) => {
+            const nextComp = e.target.value;
+            if (nextComp === selectedComposition) return;
+            if (fileDirty) {
+              setPendingSwitchComp(nextComp);
+              return;
+            }
+            setSelectedComposition(nextComp);
+          }}
         >
           {state.compositions.map((c) => (
             <option key={c.name} value={c.name}>
@@ -367,129 +393,127 @@ export function HyperframesPanel() {
 
         <button
           type="button"
-          className="veh-btn veh-btn--sm"
+          className="shilp-icon-btn"
           disabled={isDisabled}
-          onClick={() => setShowCreateForm(true)}
+          onClick={() => {
+            if (fileDirty) {
+              setPendingNewComp(true);
+              return;
+            }
+            setShowCreateForm(true);
+          }}
+          title="New composition"
+          aria-label="New composition"
         >
-          + New
+          <PlusIcon size={13} />
         </button>
+
+        <div className="shilp-spacer" />
 
         <button
           type="button"
-          className={`veh-btn veh-btn--sm ${isLivePreview ? "veh-btn--active" : ""}`}
+          className={`shilp-btn shilp-btn--xs ${isLivePreview ? "shilp-btn--active" : ""}`}
           onClick={() =>
             setPreviewMode(isLivePreview ? "committed" : "hyperframes", true)
           }
-          title="Toggle live interactive HyperFrames preview in the main stage"
+          title="Toggle live HyperFrames preview on the monitor"
         >
-          <EyeIcon size={12} />
-          <span>{isLivePreview ? "Previewing live" : "Preview live"}</span>
+          <EyeIcon size={11} />
+          <span>{isLivePreview ? "Live" : "Preview"}</span>
         </button>
-
-        <div className="veh-spacer" />
-
-        <div className="veh-segmented" role="group" aria-label="Render mode">
-          <button
-            type="button"
-            className={`veh-seg-btn ${renderMode === "overlay" ? "veh-seg-btn--active" : ""}`}
-            onClick={() => setRenderMode("overlay")}
-            title="Render transparent captions/graphics layered over your active video"
-          >
-            Overlay
-          </button>
-          <button
-            type="button"
-            className={`veh-seg-btn ${renderMode === "composition" ? "veh-seg-btn--active" : ""}`}
-            onClick={() => setRenderMode("composition")}
-            title="Render the full HyperFrames canvas (for PiP demos or standalone scenes)"
-          >
-            Full scene
-          </button>
-        </div>
       </div>
 
-      <div className="veh-panel-body veh-hf-body">
-        {panelError && <div className="veh-error-banner">{panelError}</div>}
+      <div className="shilp-panel-body shilp-drawer-scroll">
+        {panelError && <div className="shilp-error-banner">{panelError}</div>}
 
-        {/* Guided 3-step export pipeline */}
-        <div className="veh-hf-pipeline">
-          <button
-            type="button"
-            className="veh-hf-step-btn"
-            disabled={isDisabled}
-            onClick={() => void handleSyncContext()}
-            title="Refresh media/base.mp4, projected word timestamps, and face position from the active version"
-          >
-            <span className="veh-hf-step-num">1</span>
-            <RefreshIcon size={12} />
-            <span className="veh-hf-step-text">
-              <strong>Sync video &amp; words</strong>
-              <small>Update context from {state.activeVersion?.id ?? "v0"}</small>
+        {pendingNewComp && (
+          <div className="shilp-notice-banner">
+            <span>
+              Discard unsaved edits in <code>{activeFile}</code> to create a new
+              composition?
             </span>
-          </button>
+            <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
+              <button
+                type="button"
+                className="shilp-btn shilp-btn--xs"
+                onClick={() => {
+                  setPendingNewComp(false);
+                  setFileDirty(false);
+                  setShowCreateForm(true);
+                }}
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                className="shilp-btn shilp-btn--ghost shilp-btn--xs"
+                onClick={() => setPendingNewComp(false)}
+              >
+                Keep
+              </button>
+            </div>
+          </div>
+        )}
 
-          <button
-            type="button"
-            className={`veh-hf-step-btn ${
-              hfCheckResult
-                ? hfCheckResult.ok
-                  ? "veh-hf-step-btn--ok"
-                  : "veh-hf-step-btn--err"
-                : ""
-            }`}
-            disabled={isDisabled}
-            onClick={() => void handleRunCheck()}
-            title="Run HyperFrames lint and headless browser check before rendering"
-          >
-            <span className="veh-hf-step-num">2</span>
-            {hfCheckResult ? (
-              hfCheckResult.ok ? (
-                <CheckIcon size={12} />
-              ) : (
-                <AlertIcon size={12} />
-              )
-            ) : (
-              <ShieldCheckIcon size={12} />
-            )}
-            <span className="veh-hf-step-text">
-              <strong>
-                {hfCheckResult
-                  ? hfCheckResult.ok
-                    ? "Check passed"
-                    : `${checkTotalErrors} error${checkTotalErrors === 1 ? "" : "s"}`
-                  : "Check layout"}
-              </strong>
-              <small>
-                {hfCheckResult
-                  ? `${checkTotalWarnings} warning${checkTotalWarnings === 1 ? "" : "s"}`
-                  : "Verify HTML & timing"}
-              </small>
+        {pendingSwitchComp && (
+          <div className="shilp-notice-banner">
+            <span>
+              Discard unsaved edits in <code>{activeFile}</code> and switch to{" "}
+              <strong>{pendingSwitchComp}</strong>?
             </span>
-          </button>
+            <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
+              <button
+                type="button"
+                className="shilp-btn shilp-btn--xs"
+                onClick={() => {
+                  const target = pendingSwitchComp;
+                  setPendingSwitchComp(null);
+                  setFileDirty(false);
+                  setSelectedComposition(target);
+                }}
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                className="shilp-btn shilp-btn--ghost shilp-btn--xs"
+                onClick={() => setPendingSwitchComp(null)}
+              >
+                Keep
+              </button>
+            </div>
+          </div>
+        )}
 
-          <button
-            type="button"
-            className="veh-hf-step-btn veh-hf-step-btn--primary"
-            disabled={isDisabled}
-            onClick={() => void handleRender()}
-            title={`Render "${selectedComposition}" in ${renderMode} mode and commit a new video version`}
-          >
-            <span className="veh-hf-step-num">3</span>
-            <FilmIcon size={12} />
-            <span className="veh-hf-step-text">
-              <strong>Export to video</strong>
-              <small>
-                {renderMode === "overlay"
-                  ? "Layer over video"
-                  : "Render full canvas"}
-              </small>
-            </span>
-          </button>
-        </div>
+        {/* Render Mode & Audio */}
+        <div className="shilp-drawer-section">
+          <div className="shilp-section-row">
+            <span className="shilp-section-label">Render mode</span>
+            <div className="shilp-segmented" role="group" aria-label="Render mode">
+              <button
+                type="button"
+                className={`shilp-seg-btn ${renderMode === "overlay" ? "shilp-seg-btn--active" : ""}`}
+                onClick={() => {
+                  setRenderMode("overlay");
+                  setHfCheckResult(null);
+                }}
+              >
+                Overlay
+              </button>
+              <button
+                type="button"
+                className={`shilp-seg-btn ${renderMode === "composition" ? "shilp-seg-btn--active" : ""}`}
+                onClick={() => {
+                  setRenderMode("composition");
+                  setHfCheckResult(null);
+                }}
+              >
+                Full scene
+              </button>
+            </div>
+          </div>
 
-        {/* Secondary options & Quick Agent actions */}
-        <div className="veh-hf-meta-row">
-          <label className="veh-check-label">
+          <label className="shilp-check-label">
             <input
               type="checkbox"
               checked={preserveAudio}
@@ -497,115 +521,198 @@ export function HyperframesPanel() {
             />
             <span>Keep original voice audio</span>
           </label>
+        </div>
 
-          <div className="veh-hf-quick-actions">
+        {/* Independent Compact Action Rows */}
+        <div className="shilp-action-stack">
+          <button
+            type="button"
+            className="shilp-action-row"
+            disabled={isDisabled}
+            onClick={() => void handleSyncContext()}
+          >
+            <RefreshIcon size={13} className="shilp-muted" />
+            <span className="shilp-action-row-main">
+              <strong>Sync context</strong>
+              <span className="shilp-muted">
+                Mirror media &amp; words from{" "}
+                <span className="shilp-mono">{targetBase}</span>
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`shilp-action-row ${
+              hfCheckResult
+                ? hfCheckResult.ok
+                  ? "shilp-action-row--ok"
+                  : "shilp-action-row--err"
+                : ""
+            }`}
+            disabled={isDisabled}
+            onClick={() => void handleRunCheck()}
+          >
+            {hfCheckResult ? (
+              hfCheckResult.ok ? (
+                <CheckIcon size={13} className="shilp-ink-ok" />
+              ) : (
+                <AlertIcon size={13} className="shilp-ink-danger" />
+              )
+            ) : (
+              <ShieldCheckIcon size={13} className="shilp-muted" />
+            )}
+            <span className="shilp-action-row-main">
+              <strong>
+                {hfCheckResult
+                  ? hfCheckResult.ok
+                    ? "Check passed"
+                    : `${checkTotalErrors} error${checkTotalErrors === 1 ? "" : "s"}`
+                  : "Run check"}
+              </strong>
+              <span className="shilp-muted">
+                {hfCheckResult
+                  ? `${checkTotalWarnings} warning${checkTotalWarnings === 1 ? "" : "s"}`
+                  : "Lint & headless verify"}
+              </span>
+            </span>
+          </button>
+        </div>
+
+        {/* Agent & Inspector Disclosure */}
+        <div className="shilp-inline-wrap">
+          <button
+            type="button"
+            className="shilp-btn shilp-btn--ghost shilp-btn--xs"
+            onClick={() =>
+              requestChatPrompt(
+                `Update HyperFrames composition "${selectedComposition}" to refine the caption typography, word highlight timing, and safe-zone placement, then run check.`,
+              )
+            }
+          >
+            <SparklesIcon size={11} />
+            <span>Style with Agent</span>
+          </button>
+
+          {hfCheckResult && !hfCheckResult.ok && (
             <button
               type="button"
-              className="veh-pill-btn"
+              className="shilp-btn shilp-btn--danger shilp-btn--xs"
               onClick={() =>
                 requestChatPrompt(
-                  `Update HyperFrames composition "${selectedComposition}" to refine the caption typography, word highlight timing, and safe-zone placement, then run check.`,
+                  `Fix the HyperFrames check errors in composition "${selectedComposition}" and re-run check_hyperframes:\n` +
+                    hfCheckResult.diagnostics
+                      .slice(0, 6)
+                      .map((d) => `- [${d.source}] ${d.message}`)
+                      .join("\n"),
                 )
               }
             >
               <SparklesIcon size={11} />
-              <span>Style with Agent</span>
+              <span>Fix with Agent</span>
             </button>
+          )}
 
-            {hfCheckResult && !hfCheckResult.ok && (
-              <button
-                type="button"
-                className="veh-pill-btn veh-pill-btn--danger"
-                onClick={() =>
-                  requestChatPrompt(
-                    `Fix the HyperFrames check errors in composition "${selectedComposition}" and re-run check_hyperframes:\n` +
-                      hfCheckResult.diagnostics
-                        .slice(0, 6)
-                        .map((d) => `- [${d.source}] ${d.message}`)
-                        .join("\n"),
-                  )
-                }
-              >
-                <SparklesIcon size={11} />
-                <span>Fix errors with Agent</span>
-              </button>
-            )}
+          {hfCheckResult && hfCheckResult.diagnostics.length > 0 && (
+            <button
+              type="button"
+              className="shilp-btn shilp-btn--ghost shilp-btn--xs"
+              onClick={() => setShowDiagnostics((v) => !v)}
+            >
+              {showDiagnostics ? (
+                <ChevronDownIcon size={11} />
+              ) : (
+                <ChevronRightIcon size={11} />
+              )}
+              <span>Diagnostics ({hfCheckResult.diagnostics.length})</span>
+            </button>
+          )}
 
-            {hfCheckResult && hfCheckResult.diagnostics.length > 0 && (
-              <button
-                type="button"
-                className="veh-pill-btn"
-                onClick={() => setShowDiagnostics((v) => !v)}
-              >
-                {showDiagnostics ? (
-                  <ChevronDownIcon size={11} />
-                ) : (
-                  <ChevronRightIcon size={11} />
-                )}
-                <span>Diagnostics ({hfCheckResult.diagnostics.length})</span>
-              </button>
-            )}
-
-            {activeComp && (
-              <button
-                type="button"
-                className={`veh-pill-btn ${showFiles ? "veh-pill-btn--active" : ""}`}
-                onClick={() => setShowFiles((v) => !v)}
-              >
-                <CodeIcon size={11} />
-                <span>Files ({activeComp.files.length})</span>
-              </button>
-            )}
-          </div>
+          {activeComp && (
+            <button
+              type="button"
+              className={`shilp-btn shilp-btn--ghost shilp-btn--xs ${showFiles ? "shilp-btn--active" : ""}`}
+              onClick={() => setShowFiles((v) => !v)}
+            >
+              <CodeIcon size={11} />
+              <span>Files ({activeComp.files.length})</span>
+            </button>
+          )}
         </div>
 
-        {/* Collapsible diagnostics */}
-        {showDiagnostics && hfCheckResult && hfCheckResult.diagnostics.length > 0 && (
-          <div
-            className={hfCheckResult.ok ? "veh-info-banner" : "veh-error-banner"}
-            style={{ flexDirection: "column", alignItems: "stretch", marginBottom: 0 }}
-          >
-            {hfCheckResult.diagnostics.map((d, i) => (
-              <div key={i} className="veh-mono" style={{ fontSize: 11 }}>
-                [{d.source}:{d.severity}] {d.code ? `${d.code}: ` : ""}
-                {d.message}
-              </div>
-            ))}
-          </div>
-        )}
+        {showDiagnostics &&
+          hfCheckResult &&
+          hfCheckResult.diagnostics.length > 0 && (
+            <div
+              className={
+                hfCheckResult.ok ? "shilp-notice-banner" : "shilp-error-banner"
+              }
+              style={{ flexDirection: "column", alignItems: "stretch" }}
+            >
+              {hfCheckResult.diagnostics.map((d, i) => (
+                <div key={i} className="shilp-mono" style={{ fontSize: 11 }}>
+                  [{d.source}:{d.severity}] {d.code ? `${d.code}: ` : ""}
+                  {d.message}
+                </div>
+              ))}
+            </div>
+          )}
 
-        {/* Collapsible file inspector / editor */}
         {showFiles && activeComp && (
-          <div className="veh-hf-files-drawer">
-            <div className="veh-hf-file-tabs">
+          <div className="shilp-subcard">
+            <div className="shilp-file-tabs">
               {activeComp.files.map((file) => (
                 <button
                   key={file}
                   type="button"
-                  className={`veh-hf-file-tab ${activeFile === file ? "veh-hf-file-tab--active" : ""}`}
-                  onClick={() => void handleOpenFile(file)}
+                  className={`shilp-file-tab ${activeFile === file ? "shilp-file-tab--active" : ""}`}
+                  onClick={() => handleSelectFile(file)}
                 >
                   {file}
                 </button>
               ))}
             </div>
+
+            {pendingSwitchFile && (
+              <div className="shilp-notice-banner" style={{ marginBottom: 0 }}>
+                <span>Discard unsaved edits in {activeFile}?</span>
+                <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
+                  <button
+                    type="button"
+                    className="shilp-btn shilp-btn--xs"
+                    onClick={() => void loadFileNow(pendingSwitchFile)}
+                  >
+                    Discard
+                  </button>
+                  <button
+                    type="button"
+                    className="shilp-btn shilp-btn--ghost shilp-btn--xs"
+                    onClick={() => setPendingSwitchFile(null)}
+                  >
+                    Keep
+                  </button>
+                </div>
+              </div>
+            )}
+
             {activeFile && (
-              <div className="veh-hf-editor">
-                <div className="veh-hf-editor-bar">
-                  <span className="veh-mono" style={{ fontSize: 11 }}>
-                    compositions/{activeComp.name}/{activeFile}
+              <div className="shilp-code-editor">
+                <div className="shilp-section-row">
+                  <span className="shilp-mono shilp-muted" style={{ fontSize: 11 }}>
+                    {activeFile}
+                    {fileDirty ? " · unsaved" : ""}
                   </span>
                   <button
                     type="button"
-                    className="veh-btn veh-btn--primary veh-btn--xs"
+                    className="shilp-btn shilp-btn--xs"
                     disabled={!fileDirty || fileLoading}
                     onClick={() => void handleSaveFile()}
                   >
-                    {fileLoading ? "Saving…" : "Save & reload preview"}
+                    {fileLoading ? "Saving…" : "Save"}
                   </button>
                 </div>
                 <textarea
-                  className="veh-hf-code-area"
+                  className="shilp-code-area"
                   spellCheck={false}
                   value={fileContent}
                   onChange={(e) => {
@@ -617,6 +724,22 @@ export function HyperframesPanel() {
             )}
           </div>
         )}
+      </div>
+
+      <div className="shilp-drawer-footer">
+        <span className="shilp-muted shilp-mono" style={{ fontSize: 11.5 }}>
+          Base: {targetBase}
+        </span>
+        <button
+          type="button"
+          className="shilp-btn shilp-btn--sm"
+          disabled={isDisabled}
+          onClick={() => void handleRender()}
+          title={`Render "${selectedComposition}" (${renderMode}) and commit new version`}
+        >
+          <FilmIcon size={12} />
+          <span>Render</span>
+        </button>
       </div>
     </div>
   );

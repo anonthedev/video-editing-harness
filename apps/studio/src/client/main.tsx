@@ -1,4 +1,3 @@
-import "@hyperframes/studio/styles.css";
 import "@hyperframes/player";
 import "./styles.css";
 import { StrictMode } from "react";

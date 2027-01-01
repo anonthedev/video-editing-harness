@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentAdapter, RunEditInput, RunEditResult } from "@veh/agents";
+import type { AgentAdapter, RunEditInput, RunEditResult } from "@shilp/agents";
 import {
   createInitialEdl,
   HYPERFRAMES_BOUNDARY_ERROR,
@@ -15,18 +15,18 @@ import {
   writeTranscript,
   type RmsEnvelope,
   type TranscriptDocument,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   ensureProjectWorkspace,
   ensureVersionTree,
   type HyperframesRunner,
-} from "@veh/media";
+} from "@shilp/media";
 import { parseCliArgs } from "../../cli/src/index.js";
 import {
   assertLoopbackHost,
-  createVehStudioApp,
+  createShilpStudioApp,
   formatPortInUseError,
-  startVehStudioServer,
+  startShilpStudioServer,
   STUDIO_CROSS_ORIGIN_ERROR,
   STUDIO_JOB_BUSY_ERROR,
   WorkspaceJobLock,
@@ -241,13 +241,13 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     first.release();
     expect(lock.getActive()).toBeNull();
 
-    const tmp = await makeTempDir("veh-studio-sec-");
+    const tmp = await makeTempDir("shilp-studio-sec-");
     const videoPath = path.join(tmp, "clip.mp4");
     generateSyntheticMp4(videoPath, 2);
 
     // Rejects Node < 22.19.0
     await expect(
-      startVehStudioServer({
+      startShilpStudioServer({
         targetPath: videoPath,
         port: 0,
         openBrowser: false,
@@ -256,7 +256,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     ).rejects.toThrow("HyperFrames requires Node.js >=22.19.0 (current: `22.16.0`).");
 
     // Starts on 127.0.0.1 ephemeral port and maps EADDRINUSE on second bind
-    const running = await startVehStudioServer({
+    const running = await startShilpStudioServer({
       targetPath: videoPath,
       port: 0,
       openBrowser: false,
@@ -264,7 +264,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     try {
       expect(running.host).toBe("127.0.0.1");
       await expect(
-        startVehStudioServer({
+        startShilpStudioServer({
           targetPath: videoPath,
           port: running.port,
           openBrowser: false,
@@ -289,7 +289,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
   });
 
   it("serves GET /api/state offline on an unanalyzed video, streams HTTP 206 Range video, and blocks traversal", async () => {
-    const tmp = await makeTempDir("veh-studio-offline-");
+    const tmp = await makeTempDir("shilp-studio-offline-");
     const videoPath = path.join(tmp, "clip.mp4");
     generateSyntheticMp4(videoPath, 2);
 
@@ -298,7 +298,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     try {
       const ws = await ensureProjectWorkspace({ videoPath });
       await ensureVersionTree(ws.workspaceDir);
-      const studio = createVehStudioApp({
+      const studio = createShilpStudioApp({
         workspaceDir: ws.workspaceDir,
         port: 4173,
         watchFiles: false,
@@ -377,7 +377,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
   });
 
   it("executes EDL ops/undo/reset, rough-cut render commits, and version checkout/label/delete with reparenting", async () => {
-    const tmp = await makeTempDir("veh-studio-edl-");
+    const tmp = await makeTempDir("shilp-studio-edl-");
     const videoPath = path.join(tmp, "clip.mp4");
     generateSyntheticMp4(videoPath, 4);
 
@@ -385,7 +385,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     await ensureVersionTree(ws.workspaceDir);
     await seedTranscriptAndEdl(ws.workspaceDir, 4000);
 
-    const studio = createVehStudioApp({
+    const studio = createShilpStudioApp({
       workspaceDir: ws.workspaceDir,
       port: 4173,
       watchFiles: false,
@@ -510,7 +510,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
   });
 
   it("executes B-roll placement mutations and HyperFrames init/sync/file/check/render over HTTP", async () => {
-    const tmp = await makeTempDir("veh-studio-broll-hf-");
+    const tmp = await makeTempDir("shilp-studio-broll-hf-");
     const videoPath = path.join(tmp, "clip.mp4");
     generateSyntheticMp4(videoPath, 4);
 
@@ -529,7 +529,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     );
     expect(pngRes.status).toBe(0);
 
-    const studio = createVehStudioApp({
+    const studio = createShilpStudioApp({
       workspaceDir: ws.workspaceDir,
       port: 4173,
       watchFiles: false,
@@ -661,7 +661,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
   });
 
   it("streams AgentTraceEvents over SSE, aborts an in-flight run via /api/agent/stop, and leaves versions untouched when no render runs", async () => {
-    const tmp = await makeTempDir("veh-studio-agent-");
+    const tmp = await makeTempDir("shilp-studio-agent-");
     const videoPath = path.join(tmp, "clip.mp4");
     generateSyntheticMp4(videoPath, 2);
 
@@ -669,6 +669,10 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     await ensureVersionTree(ws.workspaceDir);
 
     let activeResolve: (() => void) | null = null;
+    let notifyLongRunEntered: (() => void) | null = null;
+    const longRunEntered = new Promise<void>((resolve) => {
+      notifyLongRunEntered = resolve;
+    });
     const fakeAdapter: AgentAdapter = {
       name: "codex",
       binary: "codex",
@@ -692,22 +696,25 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
                 stdout: "",
                 stderr: "",
               });
-            input.signal?.addEventListener(
-              "abort",
-              () => {
-                resolve({
-                  agent: "codex",
-                  model: "test-model",
-                  traces: [],
-                  exitCode: 130,
-                  aborted: true,
-                  finalMessage: "Agent run stopped.",
-                  stdout: "",
-                  stderr: "",
-                });
-              },
-              { once: true },
-            );
+            notifyLongRunEntered?.();
+            const resolveAborted = () =>
+              resolve({
+                agent: "codex",
+                model: "test-model",
+                traces: [],
+                exitCode: 130,
+                aborted: true,
+                finalMessage: "Agent run stopped.",
+                stdout: "",
+                stderr: "",
+              });
+            if (input.signal?.aborted) {
+              resolveAborted();
+              return;
+            }
+            input.signal?.addEventListener("abort", resolveAborted, {
+              once: true,
+            });
           });
         }
 
@@ -728,7 +735,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
       },
     };
 
-    const studio = createVehStudioApp({
+    const studio = createShilpStudioApp({
       workspaceDir: ws.workspaceDir,
       port: 4173,
       watchFiles: false,
@@ -782,8 +789,8 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
         body: JSON.stringify({ prompt: "LONG_RUN", agent: "codex" }),
       });
 
-      // Wait briefly for lock acquisition
-      await new Promise((r) => setTimeout(r, 30));
+      // Wait deterministically until the adapter enters LONG_RUN
+      await longRunEntered;
       expect(studio.jobLock.getActive()?.kind).toBe("agent_chat");
 
       const busyRes = await studio.app.request("/api/faces", {
@@ -825,12 +832,12 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     }
   });
 
-  it("parses veh studio CLI flags and verifies built client bundle exists", () => {
+  it("parses shilp studio CLI flags and verifies built client bundle exists", () => {
     const parsed = parseCliArgs([
       "studio",
       "video.mp4",
       "--workspace",
-      "/tmp/custom.veh",
+      "/tmp/custom.shilp",
       "--port",
       "4555",
       "--no-open",
@@ -841,7 +848,7 @@ describe("feature 06 local web studio server, security, API routes, SSE, and CLI
     ]);
     expect(parsed.command).toBe("studio");
     expect(parsed.positionals).toEqual(["video.mp4"]);
-    expect(parsed.flags.workspace).toBe("/tmp/custom.veh");
+    expect(parsed.flags.workspace).toBe("/tmp/custom.shilp");
     expect(parsed.flags.port).toBe(4555);
     expect(parsed.flags.noOpen).toBe(true);
     expect(parsed.flags.agent).toBe("claude");

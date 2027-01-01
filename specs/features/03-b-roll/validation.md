@@ -29,10 +29,10 @@ Fill these in when you run it.
 - Stock provider tested: pixabay (`PIXABAY_API_KEY`)
 - Date: 2026-12-30
 
-- [x] `veh broll search "<query>"` returns real Pixabay stock candidates and `veh broll download` saves a playable MP4 into `<workspace>/assets/stock/`.
-- [x] `veh broll capture-web <https-url> --workspace <dir>` records a smooth scrolling MP4 into `<workspace>/assets/web/`.
-- [x] `veh broll render-html` renders an agent-authored SVG/HTML graphic offline into `<workspace>/assets/generated/`.
-- [x] `veh broll render <workspace>` composites multiple B-roll clips onto `input.mp4`, producing `output/broll.mp4` with clean transitions, safe-zone card framing, and uninterrupted speaker audio confirmed by contact sheet and playback.
+- [x] `shilp broll search "<query>"` returns real Pixabay stock candidates and `shilp broll download` saves a playable MP4 into `<workspace>/assets/stock/`.
+- [x] `shilp broll capture-web <https-url> --workspace <dir>` records a smooth scrolling MP4 into `<workspace>/assets/web/`.
+- [x] `shilp broll render-html` renders an agent-authored SVG/HTML graphic offline into `<workspace>/assets/generated/`.
+- [x] `shilp broll render <workspace>` composites multiple B-roll clips onto `input.mp4`, producing `output/broll.mp4` with clean transitions, safe-zone card framing, and uninterrupted speaker audio confirmed by contact sheet and playback.
 
 ## Record
 

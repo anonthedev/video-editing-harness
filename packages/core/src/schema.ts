@@ -608,3 +608,29 @@ export const SourceClipsDocumentSchema = z.object({
   clips: z.array(SourceClipEntrySchema),
 });
 export type SourceClipsDocument = z.infer<typeof SourceClipsDocumentSchema>;
+
+export const ExportPlatformPresetSchema = z.enum([
+  "source",
+  "reels_tiktok",
+  "youtube_shorts",
+  "youtube_16_9",
+  "linkedin_4_5",
+  "square_1_1",
+]);
+export type ExportPlatformPreset = z.infer<typeof ExportPlatformPresetSchema>;
+
+export const ExportQualitySchema = z.enum(["high", "balanced", "compact"]);
+export type ExportQuality = z.infer<typeof ExportQualitySchema>;
+
+export const ExportFitModeSchema = z.enum(["cover", "contain"]);
+export type ExportFitMode = z.infer<typeof ExportFitModeSchema>;
+
+export const VideoEncoderKindSchema = z.enum([
+  "auto",
+  "libx264",
+  "h264_nvenc",
+  "h264_videotoolbox",
+  "h264_vaapi",
+  "h264_qsv",
+]);
+export type VideoEncoderKind = z.infer<typeof VideoEncoderKindSchema>;

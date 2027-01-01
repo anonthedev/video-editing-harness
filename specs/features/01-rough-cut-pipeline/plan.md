@@ -1,6 +1,6 @@
 # Plan
 
-Build Milestone 1 as a modular TypeScript pnpm monorepo separating pure timeline/EDL logic (`packages/core`), deterministic media and ASR I/O (`packages/media`), agent tool transport (`packages/mcp-server`), local CLI agent adapters (`packages/agents`), and the `veh` binary (`apps/cli`). Reuse `tsconfig.base.json` and root workspace scripts (`pnpm build`, `pnpm typecheck`, `pnpm test`). Leave browser studio UI and HyperFrames overlay packages uncreated in this milestone.
+Build Milestone 1 as a modular TypeScript pnpm monorepo separating pure timeline/EDL logic (`packages/core`), deterministic media and ASR I/O (`packages/media`), agent tool transport (`packages/mcp-server`), local CLI agent adapters (`packages/agents`), and the `shilp` binary (`apps/cli`). Reuse `tsconfig.base.json` and root workspace scripts (`pnpm build`, `pnpm typecheck`, `pnpm test`). Leave browser studio UI and HyperFrames overlay packages uncreated in this milestone.
 
 ## Core IR, RMS analysis, and EDL (`packages/core`)
 
@@ -18,7 +18,7 @@ Build Milestone 1 as a modular TypeScript pnpm monorepo separating pure timeline
 - `packages/core/src/rms.ts`: Pure functions to compute a `10` ms RMS energy envelope (dBFS) from mono `16`-bit PCM samples, classify non-word gaps as `silence` or `breath`, and find the quietest valley timestamp within a bounded window.
 - `packages/core/src/transcript.ts`: Pure functions to normalize ASR words into sequential ids (`w0001`, `w0002`, ...), mark fillers, derive `GapEvent` entries between words, and format the compact agent-readable transcript string.
 - `packages/core/src/edl.ts`: Pure functions to initialize a keep-all `EdlDocument`, apply `EdlOp` mutations (`drop_words`, `keep_words`, `drop_fillers`, `trim_pauses`, `set_pause_after`, `set_render_options`, `reset`), reject empty edits, and compile an EDL + `TranscriptDocument` + `RmsEnvelope` into merged, RMS-snapped `PlannedSegment[]`.
-- `packages/core/src/workspace.ts`: Deterministic workspace directory helper resolving `<video-dir>/<video-stem>.veh/` and reading/writing `project.json`, `transcript.json`, `rms.json`, `edl.json`, and `revisions/rev-NNNN.json`.
+- `packages/core/src/workspace.ts`: Deterministic workspace directory helper resolving `<video-dir>/<video-stem>.shilp/` and reading/writing `project.json`, `transcript.json`, `rms.json`, `edl.json`, and `revisions/rev-NNNN.json`.
 
 ## Media and ASR pipeline (`packages/media`)
 
@@ -30,18 +30,18 @@ Build Milestone 1 as a modular TypeScript pnpm monorepo separating pure timeline
 ## MCP server (`packages/mcp-server`)
 
 - `packages/mcp-server/src/server.ts`: `@modelcontextprotocol/sdk` stdio server registering `analyze_video`, `get_transcript`, `get_edl`, `apply_edl_ops`, and `render_rough_cut` with Zod-validated inputs and structured JSON + text responses.
-- `packages/mcp-server/src/bin.ts`: Entrypoint invoked by `veh mcp` or external MCP clients.
+- `packages/mcp-server/src/bin.ts`: Entrypoint invoked by `shilp mcp` or external MCP clients.
 
 ## Agent adapters (`packages/agents`)
 
 - `packages/agents/src/types.ts`: `AgentAdapter` interface (`name`, `isAvailable()`, `runEdit()`), system prompt builder guiding the agent through transcript review -> EDL ops -> `render_rough_cut`.
-- `packages/agents/src/codex.ts`: `codex` CLI adapter spawning `codex exec` with temporary MCP server config pointing at the local `veh mcp` entrypoint.
-- `packages/agents/src/claude.ts`: `claude` CLI adapter spawning `claude -p` with `--mcp-config` pointing at the local `veh mcp` entrypoint.
+- `packages/agents/src/codex.ts`: `codex` CLI adapter spawning `codex exec` with temporary MCP server config pointing at the local `shilp mcp` entrypoint.
+- `packages/agents/src/claude.ts`: `claude` CLI adapter spawning `claude -p` with `--mcp-config` pointing at the local `shilp mcp` entrypoint.
 - `packages/agents/src/registry.ts`: Adapter lookup (`codex`, `claude`) and clear availability error reporting.
 
 ## CLI (`apps/cli`)
 
-- `apps/cli/src/index.ts`: `veh` CLI parsing `analyze`, `transcript`, `render`, `mcp`, and `edit` commands with `--workspace`, `--out`, `--agent`, `--no-normalize`, and `--json` flags.
+- `apps/cli/src/index.ts`: `shilp` CLI parsing `analyze`, `transcript`, `render`, `mcp`, and `edit` commands with `--workspace`, `--out`, `--agent`, `--no-normalize`, and `--json` flags.
 
 ## Tests
 
@@ -55,4 +55,4 @@ Build Milestone 1 as a modular TypeScript pnpm monorepo separating pure timeline
 - Registers and invokes all five MCP tools (`analyze_video`, `get_transcript`, `get_edl`, `apply_edl_ops`, `render_rough_cut`) against a workspace.
 - Resolves `codex` and `claude` adapters and reports a clear error when a requested agent binary is missing from `PATH`.
 
-Manual proofs on a Linux machine (not unit tests): running `veh analyze` and `veh edit` with `DEEPGRAM_API_KEY` and `codex` on a real solo talking-head `.mp4` and listening to `output/rough-cut.mp4` to verify natural cuts, removed fillers/breaths, and clean audio crossfades.
+Manual proofs on a Linux machine (not unit tests): running `shilp analyze` and `shilp edit` with `DEEPGRAM_API_KEY` and `codex` on a real solo talking-head `.mp4` and listening to `output/rough-cut.mp4` to verify natural cuts, removed fillers/breaths, and clean audio crossfades.

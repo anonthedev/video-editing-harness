@@ -1,11 +1,11 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ensureWorkspaceLayout, workspacePaths } from "@veh/core";
+import { ensureWorkspaceLayout, workspacePaths } from "@shilp/core";
 import { buildStandardMcpConfigJson } from "./mcp-config.js";
 import { spawnAgentProcess, truncateTrace } from "./spawn.js";
 import {
   buildAgentEditPrompt,
-  VEH_MCP_TOOL_NAMES,
+  SHILP_MCP_TOOL_NAMES,
   type AgentAdapter,
   type AgentTraceEvent,
   type AgentUsage,
@@ -14,8 +14,8 @@ import {
 } from "./types.js";
 import { findExecutableOnPath, findFirstExecutableOnPath } from "./which.js";
 
-const CLAUDE_ALLOWED_TOOLS = VEH_MCP_TOOL_NAMES.map(
-  (tool) => `mcp__veh__${tool}`,
+const CLAUDE_ALLOWED_TOOLS = SHILP_MCP_TOOL_NAMES.map(
+  (tool) => `mcp__shilp__${tool}`,
 ).join(",");
 
 export interface ParsedStreamJsonLine {

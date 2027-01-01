@@ -33,8 +33,8 @@ import {
   type RmsEnvelope,
   type TranscriptDocument,
   type VadTimeline,
-} from "@veh/core";
-import { resolveDeepgramApiKey } from "./env.js";
+} from "@shilp/core";
+import { resolveDeepgramApiKey, SHILP_REPO_ROOT_DIR } from "./env.js";
 import {
   extractAsrAudioFlac,
   extractMonoPcm16,
@@ -173,7 +173,11 @@ export async function analyzeVideo(
   const transcriber =
     options.transcriber ??
     new DeepgramTranscriber({
-      apiKey: resolveDeepgramApiKey([process.cwd(), path.dirname(absVideo)]),
+      apiKey: resolveDeepgramApiKey([
+        process.cwd(),
+        path.dirname(absVideo),
+        SHILP_REPO_ROOT_DIR,
+      ]),
     });
   const vadAnalyzer = options.vadAnalyzer ?? new SileroVadAnalyzer();
 

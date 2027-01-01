@@ -28,6 +28,7 @@ renders/
 proxies/
 /models/
 .cache/
+*.shilp/
 *.veh/
 
 # Environment & secrets

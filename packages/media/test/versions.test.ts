@@ -13,7 +13,7 @@ import {
   workspacePaths,
   writeEdl,
   writeProjectManifest,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   analyzeVideo,
   checkoutVersion,
@@ -105,12 +105,12 @@ const stubFaceDetector: FaceDetector = {
 
 describe("workspace versioning, staged edits, symlinks, and guardrails", () => {
   it("lazily migrates a pre-existing workspace with project.json and no versions.json without modifying existing output files", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-ver-migrate-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-ver-migrate-"));
     tempDirs.push(dir);
     const sourceMp4 = path.join(dir, "legacy.mp4");
     await createSampleMp4(sourceMp4, 2, "320x240");
 
-    const wsDir = path.join(dir, "legacy.veh");
+    const wsDir = path.join(dir, "legacy.shilp");
     const meta = await probeVideoMetadata(sourceMp4);
     await writeProjectManifest(wsDir, {
       version: 1,
@@ -148,7 +148,7 @@ describe("workspace versioning, staged edits, symlinks, and guardrails", () => {
   });
 
   it("commits versions across render commands, skips commit on --no-commit or .cache/, syncs current.mp4 symlink, and enforces protected paths", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-ver-commits-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-ver-commits-"));
     tempDirs.push(dir);
     const sourceMp4 = path.join(dir, "talk.mp4");
     const overlayPng = path.join(dir, "badge.png");
@@ -289,7 +289,7 @@ describe("workspace versioning, staged edits, symlinks, and guardrails", () => {
   }, 45000);
 
   it("branches off v1 after v2/v3/v5 exist without mutating descendants, restores state on checkout, and keeps reparented outputs intact on delete", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-ver-branch-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-ver-branch-"));
     tempDirs.push(dir);
     const sourceMp4 = path.join(dir, "talk.mp4");
     const overlayPng = path.join(dir, "card.png");
@@ -394,7 +394,7 @@ describe("workspace versioning, staged edits, symlinks, and guardrails", () => {
   }, 45000);
 
   it("preserves transcript alignment & segments across reframe/broll and marks transcriptAligned=false when custom ffmpeg shifts duration >100ms", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-ver-align-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-ver-align-"));
     tempDirs.push(dir);
     const sourceMp4 = path.join(dir, "talk.mp4");
     const overlayPng = path.join(dir, "card.png");

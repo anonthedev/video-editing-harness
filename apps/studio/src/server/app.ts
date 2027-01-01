@@ -7,13 +7,14 @@ import { getMimeType, openRangeEnd } from "@hyperframes/studio-server";
 import {
   getAgentAdapter,
   getAgentInfo,
+  listAgentInfo,
   listSupportedAgents,
   resolveDefaultAgent,
   type AgentAdapter,
   type AgentName,
   type AttachedMediaReference,
   type ConversationTurn,
-} from "@veh/agents";
+} from "@shilp/agents";
 import {
   applyEdlOps,
   buildDraftPlaybackPlan,
@@ -21,6 +22,7 @@ import {
   createInitialEdl,
   ensureWorkspaceLayout,
   formatMsAsSeconds,
+  generateStarterSocialCopy,
   getVersionChildren,
   getVersionLineage,
   HYPERFRAMES_BOUNDARY_ERROR,
@@ -48,12 +50,16 @@ import {
   type BrollLayout,
   type BrollOp,
   type EdlOp,
+  type ExportFitMode,
+  type ExportPlatformPreset,
+  type ExportQuality,
   type HyperframesRenderMode,
   type HyperframesTemplate,
   type SourceClipRole,
   type SourceClipsDocument,
+  type VideoEncoderKind,
   type WebCaptureAction,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   addSourceClip,
   analyzeVideo,
@@ -64,14 +70,19 @@ import {
   checkoutVersion,
   classifyMediaExtension,
   deleteVersion,
+  detectVideoEncoders,
   downloadStockBroll,
   enhanceAudio,
   ensureVersionTree,
+  exportSubtitles,
+  exportVideo,
+  extractThumbnail,
   getVersionAlignedTranscript,
   getVersionDetails,
   hasElevenLabsApiKey,
   initHyperframesComposition,
   labelVersion,
+  listWorkspaceExports,
   mutateBrollPlan,
   probeAssetFile,
   readHyperframesFile,
@@ -84,6 +95,7 @@ import {
   resolveVersionVideoPath,
   restoreDeclarativeStateForVersion,
   restoreWorkingStateBackup,
+  runDoctor,
   sanitizeFileName,
   scanWorkspaceSources,
   searchStockBroll,
@@ -94,8 +106,8 @@ import {
   type HyperframesRunner,
   type StockOrientation,
   type StockProviderChoice,
-} from "@veh/media";
-import { Hono } from "hono";
+} from "@shilp/media";
+import { Hono, type Context } from "hono";
 import type {
   StudioAssetCategory,
   StudioAssetItem,
@@ -115,7 +127,7 @@ import {
   WorkspaceJobLock,
 } from "./security.js";
 
-export interface VehStudioDeps {
+export interface ShilpStudioDeps {
   analyzeVideo: typeof analyzeVideo;
   trackFaces: typeof trackFaces;
   renderRoughCut: typeof renderRoughCut;
@@ -125,6 +137,9 @@ export interface VehStudioDeps {
   downloadStockBroll: typeof downloadStockBroll;
   captureWebBroll: typeof captureWebBroll;
   enhanceAudio: typeof enhanceAudio;
+  exportVideo: typeof exportVideo;
+  exportSubtitles: typeof exportSubtitles;
+  extractThumbnail: typeof extractThumbnail;
   scanWorkspaceSources: typeof scanWorkspaceSources;
   addSourceClip: typeof addSourceClip;
   removeSourceClip: typeof removeSourceClip;
@@ -145,7 +160,7 @@ export interface VehStudioDeps {
   hyperframesRunner?: HyperframesRunner;
 }
 
-export interface CreateVehStudioAppOptions {
+export interface CreateShilpStudioAppOptions {
   workspaceDir: string;
   port: number;
   defaultAgent?: AgentName;
@@ -153,10 +168,10 @@ export interface CreateVehStudioAppOptions {
   mcpServerCommand?: string;
   mcpServerArgs?: string[];
   watchFiles?: boolean;
-  deps?: Partial<VehStudioDeps>;
+  deps?: Partial<ShilpStudioDeps>;
 }
 
-export interface VehStudioInstance {
+export interface ShilpStudioInstance {
   app: Hono;
   db: StudioDatabase;
   jobLock: WorkspaceJobLock;
@@ -482,16 +497,16 @@ function autoTitleFromPrompt(prompt: string): string {
   return `${clean.slice(0, 45).trimEnd()}…`;
 }
 
-export function createVehStudioApp(
-  options: CreateVehStudioAppOptions,
-): VehStudioInstance {
+export function createShilpStudioApp(
+  options: CreateShilpStudioAppOptions,
+): ShilpStudioInstance {
   const workspaceDir = path.resolve(options.workspaceDir);
   const defaultAgent: AgentName =
     options.defaultAgent ?? resolveDefaultAgent();
   const defaultModel = options.defaultModel;
   const port = options.port;
 
-  const deps: VehStudioDeps = {
+  const deps: ShilpStudioDeps = {
     analyzeVideo,
     trackFaces,
     renderRoughCut,
@@ -501,6 +516,9 @@ export function createVehStudioApp(
     downloadStockBroll,
     captureWebBroll,
     enhanceAudio,
+    exportVideo,
+    exportSubtitles,
+    extractThumbnail,
     scanWorkspaceSources,
     addSourceClip,
     removeSourceClip,
@@ -807,6 +825,18 @@ export function createVehStudioApp(
 
   const app = new Hono();
 
+  const requestedThreadIdFrom = (c: Context): string | undefined =>
+    c.req.query("threadId") || c.req.header("x-shilp-thread-id") || undefined;
+
+  async function finalizeStateMutation(
+    reason: string,
+    requestedThreadId?: string,
+  ): Promise<StudioWorkspaceState> {
+    const state = await buildWorkspaceState(requestedThreadId);
+    notifyStateChanged(reason);
+    return state;
+  }
+
   // Origin check middleware on all mutating /api/* routes.
   app.use("/api/*", async (c, next) => {
     try {
@@ -826,8 +856,7 @@ export function createVehStudioApp(
   // --- State & SSE ---
 
   app.get("/api/state", async (c) => {
-    const threadId = c.req.query("threadId") || undefined;
-    const state = await buildWorkspaceState(threadId);
+    const state = await buildWorkspaceState(requestedThreadIdFrom(c));
     return c.json(state);
   });
 
@@ -1142,11 +1171,11 @@ export function createVehStudioApp(
       }
     }
 
-    notifyStateChanged("media_upload");
-    return c.json({
-      uploaded,
-      state: await buildWorkspaceState(threadId),
-    });
+    const state = await finalizeStateMutation(
+      "media_upload",
+      threadId ?? requestedThreadIdFrom(c),
+    );
+    return c.json({ uploaded, state });
   });
 
   app.get("/api/compositions/:name/preview/*", async (c) => {
@@ -1197,8 +1226,11 @@ export function createVehStudioApp(
 
   app.post("/api/sources/scan", async (c) => {
     const sources = await deps.scanWorkspaceSources(workspaceDir);
-    notifyStateChanged("sources_scan");
-    return c.json({ sources, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      "sources_scan",
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ sources, state });
   });
 
   app.post("/api/sources/reorder", async (c) => {
@@ -1209,8 +1241,11 @@ export function createVehStudioApp(
       throw new StudioHttpError(400, "clipIds array is required.");
     }
     const sources = await deps.reorderSourceClips(workspaceDir, body.clipIds);
-    notifyStateChanged("sources_reorder");
-    return c.json({ sources, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      "sources_reorder",
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ sources, state });
   });
 
   app.patch("/api/sources/:id", async (c) => {
@@ -1222,15 +1257,21 @@ export function createVehStudioApp(
       outMs?: number;
     };
     const sources = await deps.updateSourceClip(workspaceDir, clipId, body);
-    notifyStateChanged(`sources_update:${clipId}`);
-    return c.json({ sources, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      `sources_update:${clipId}`,
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ sources, state });
   });
 
   app.delete("/api/sources/:id", async (c) => {
     const clipId = c.req.param("id");
     const sources = await deps.removeSourceClip(workspaceDir, clipId);
-    notifyStateChanged(`sources_remove:${clipId}`);
-    return c.json({ sources, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      `sources_remove:${clipId}`,
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ sources, state });
   });
 
   app.post("/api/sources/assemble", async (c) => {
@@ -1257,8 +1298,11 @@ export function createVehStudioApp(
         fps: body.fps,
         label: body.label,
       });
-      notifyStateChanged("sources_assemble");
-      return c.json({ result, state: await buildWorkspaceState() });
+      const state = await finalizeStateMutation(
+        "sources_assemble",
+        requestedThreadIdFrom(c),
+      );
+      return c.json({ result, state });
     } finally {
       lock.release();
       notifyJobUpdated();
@@ -1305,12 +1349,140 @@ export function createVehStudioApp(
         label: body.label,
         commit: true,
       });
-      notifyStateChanged("audio_enhance");
-      return c.json({ result, state: await buildWorkspaceState() });
+      const state = await finalizeStateMutation(
+        "audio_enhance",
+        requestedThreadIdFrom(c),
+      );
+      return c.json({ result, state });
     } finally {
       lock.release();
       notifyJobUpdated();
     }
+  });
+
+  // --- Export Kit & Diagnostics ---
+
+  app.get("/api/doctor", async (c) => {
+    const report = await runDoctor({
+      searchDirs: [workspaceDir, process.cwd()],
+      agents: listAgentInfo(),
+    });
+    return c.json(report);
+  });
+
+  app.get("/api/exports", async (c) => {
+    const presetParam = (c.req.query("preset") as ExportPlatformPreset | undefined) ?? "reels_tiktok";
+    const [exports, enc, transcript] = await Promise.all([
+      listWorkspaceExports(workspaceDir),
+      detectVideoEncoders(),
+      existsSync(workspacePaths(workspaceDir).transcriptJson)
+        ? readTranscript(workspaceDir).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    return c.json({
+      exports,
+      preferredEncoder: enc.preferred,
+      encoders: enc.encoders,
+      socialCopy: generateStarterSocialCopy(transcript, presetParam),
+    });
+  });
+
+  app.post("/api/export/video", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      versionId?: string;
+      preset?: ExportPlatformPreset;
+      quality?: ExportQuality;
+      fitMode?: ExportFitMode;
+      encoder?: VideoEncoderKind;
+      includeSrt?: boolean;
+      includeVtt?: boolean;
+      thumbnailTimeMs?: number;
+    };
+    const lock = jobLock.acquire(
+      "export",
+      `Exporting ${body.preset ?? "source"} MP4`,
+    );
+    notifyJobUpdated();
+    try {
+      const result = await deps.exportVideo({
+        workspaceDir,
+        versionId: body.versionId,
+        preset: body.preset,
+        quality: body.quality,
+        fitMode: body.fitMode,
+        encoder: body.encoder,
+        includeSrt: body.includeSrt,
+        includeVtt: body.includeVtt,
+        thumbnailTimeMs: body.thumbnailTimeMs,
+      });
+      const exports = await listWorkspaceExports(workspaceDir);
+      notifyStateChanged("export_video");
+      return c.json({ result, exports });
+    } finally {
+      lock.release();
+      notifyJobUpdated();
+    }
+  });
+
+  app.post("/api/export/subtitles", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      versionId?: string;
+      format?: "srt" | "vtt" | "both";
+      maxWordsPerCue?: number;
+    };
+    const result = await deps.exportSubtitles({
+      workspaceDir,
+      versionId: body.versionId,
+      format: body.format ?? "both",
+      maxWordsPerCue: body.maxWordsPerCue,
+    });
+    const exports = await listWorkspaceExports(workspaceDir);
+    return c.json({ result, exports });
+  });
+
+  app.post("/api/export/thumbnail", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      versionId?: string;
+      timeMs?: number;
+      width?: number;
+    };
+    const result = await deps.extractThumbnail({
+      workspaceDir,
+      versionId: body.versionId,
+      timeMs: body.timeMs,
+      width: body.width,
+    });
+    const exports = await listWorkspaceExports(workspaceDir);
+    const fileName = path.basename(result.outputPath);
+    return c.json({
+      result,
+      thumbnailUrl: `/api/export/download/${encodeURIComponent(fileName)}?inline=1&t=${Date.now()}`,
+      exports,
+    });
+  });
+
+  app.get("/api/export/download/:fileName", async (c) => {
+    const fileName = c.req.param("fileName");
+    if (!fileName || fileName.includes("/") || fileName.includes("\\") || fileName.includes("..")) {
+      throw new StudioHttpError(400, "Invalid export filename.");
+    }
+    const exportsRoot = path.resolve(workspacePaths(workspaceDir).exportsDir);
+    const targetPath = path.resolve(exportsRoot, fileName);
+    if (!isSubPath(exportsRoot, targetPath) || !existsSync(targetPath)) {
+      throw new StudioHttpError(404, "Export file not found.");
+    }
+    const realRoot = await realpath(exportsRoot);
+    const realTarget = await realpath(targetPath);
+    if (!isSubPath(realRoot, realTarget)) {
+      throw new StudioHttpError(403, "Export path escapes workspace exports/.");
+    }
+    const res = await streamFileWithRange(realTarget, c.req.header("range"));
+    if (c.req.query("inline") !== "1" && res.status === 200) {
+      const headers = new Headers(res.headers);
+      headers.set("Content-Disposition", `attachment; filename="${fileName.replace(/"/g, "")}"`);
+      return new Response(res.body, { status: res.status, headers });
+    }
+    return res;
   });
 
   // --- Version Tree Mutations ---
@@ -1318,8 +1490,11 @@ export function createVehStudioApp(
   app.post("/api/versions/:id/checkout", async (c) => {
     const versionId = c.req.param("id");
     const result = await deps.checkoutVersion(workspaceDir, versionId);
-    notifyStateChanged(`checkout:${versionId}`);
-    return c.json({ result, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      `checkout:${versionId}`,
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ result, state });
   });
 
   app.patch("/api/versions/:id/label", async (c) => {
@@ -1330,15 +1505,21 @@ export function createVehStudioApp(
       versionId,
       body.label ?? "",
     );
-    notifyStateChanged(`label:${versionId}`);
-    return c.json({ result, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      `label:${versionId}`,
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ result, state });
   });
 
   app.delete("/api/versions/:id", async (c) => {
     const versionId = c.req.param("id");
     const result = await deps.deleteVersion(workspaceDir, versionId);
-    notifyStateChanged(`delete:${versionId}`);
-    return c.json({ result, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      `delete:${versionId}`,
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ result, state });
   });
 
   // --- Analysis, Face Tracking, EDL & Rough-Cut Render ---
@@ -1354,8 +1535,11 @@ export function createVehStudioApp(
         workspaceDir,
         force: Boolean(body.force),
       });
-      notifyStateChanged("analyze");
-      return c.json({ result, state: await buildWorkspaceState() });
+      const state = await finalizeStateMutation(
+        "analyze",
+        requestedThreadIdFrom(c),
+      );
+      return c.json({ result, state });
     } finally {
       lock.release();
       notifyJobUpdated();
@@ -1377,8 +1561,11 @@ export function createVehStudioApp(
         force: Boolean(body.force),
         baseVersionId: body.baseVersionId,
       });
-      notifyStateChanged("faces");
-      return c.json({ result, state: await buildWorkspaceState() });
+      const state = await finalizeStateMutation(
+        "faces",
+        requestedThreadIdFrom(c),
+      );
+      return c.json({ result, state });
     } finally {
       lock.release();
       notifyJobUpdated();
@@ -1404,8 +1591,11 @@ export function createVehStudioApp(
       body.reason ?? "Studio EDL edit",
     );
     await writeEdl(workspaceDir, nextEdl, true);
-    notifyStateChanged("edl_ops");
-    return c.json({ edl: nextEdl, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      "edl_ops",
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ edl: nextEdl, state });
   });
 
   app.post("/api/edl/undo", async (c) => {
@@ -1418,8 +1608,11 @@ export function createVehStudioApp(
       throw new StudioHttpError(400, "No previous EDL revision to undo.");
     }
     await writeEdl(workspaceDir, previous, false);
-    notifyStateChanged("edl_undo");
-    return c.json({ edl: previous, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      "edl_undo",
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ edl: previous, state });
   });
 
   app.post("/api/edl/reset", async (c) => {
@@ -1440,8 +1633,11 @@ export function createVehStudioApp(
       "Studio reset EDL",
     );
     await writeEdl(workspaceDir, nextEdl, true);
-    notifyStateChanged("edl_reset");
-    return c.json({ edl: nextEdl, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      "edl_reset",
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ edl: nextEdl, state });
   });
 
   app.post("/api/render/rough-cut", async (c) => {
@@ -1463,8 +1659,11 @@ export function createVehStudioApp(
         commit: true,
         reason: body.label ?? "Studio rough-cut render",
       });
-      notifyStateChanged("render_rough_cut");
-      return c.json({ result, state: await buildWorkspaceState() });
+      const state = await finalizeStateMutation(
+        "render_rough_cut",
+        requestedThreadIdFrom(c),
+      );
+      return c.json({ result, state });
     } finally {
       lock.release();
       notifyJobUpdated();
@@ -1514,8 +1713,11 @@ export function createVehStudioApp(
       url: body.url.trim(),
       fileName: body.fileName,
     });
-    notifyStateChanged("broll_download");
-    return c.json({ result, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      "broll_download",
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ result, state });
   });
 
   app.post("/api/broll/capture-web", async (c) => {
@@ -1546,8 +1748,11 @@ export function createVehStudioApp(
         fileName: body.name,
         actions: body.actions,
       });
-      notifyStateChanged("broll_capture_web");
-      return c.json({ result, state: await buildWorkspaceState() });
+      const state = await finalizeStateMutation(
+        "broll_capture_web",
+        requestedThreadIdFrom(c),
+      );
+      return c.json({ result, state });
     } finally {
       lock.release();
       notifyJobUpdated();
@@ -1567,8 +1772,11 @@ export function createVehStudioApp(
       ops: body.ops,
       reason: body.reason ?? "Studio B-roll edit",
     });
-    notifyStateChanged("broll_ops");
-    return c.json({ broll, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      "broll_ops",
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ broll, state });
   });
 
   app.post("/api/render/broll", async (c) => {
@@ -1586,8 +1794,11 @@ export function createVehStudioApp(
         commit: true,
         reason: body.label ?? "Studio B-roll render",
       });
-      notifyStateChanged("render_broll");
-      return c.json({ result, state: await buildWorkspaceState() });
+      const state = await finalizeStateMutation(
+        "render_broll",
+        requestedThreadIdFrom(c),
+      );
+      return c.json({ result, state });
     } finally {
       lock.release();
       notifyJobUpdated();
@@ -1618,8 +1829,11 @@ export function createVehStudioApp(
       durationSec: body.durationSec,
       fps: body.fps,
     });
-    notifyStateChanged(`hf_init:${result.compositionName}`);
-    return c.json({ result, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      `hf_init:${result.compositionName}`,
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ result, state });
   });
 
   app.post("/api/hf/:name/sync", async (c) => {
@@ -1632,8 +1846,11 @@ export function createVehStudioApp(
       name,
       baseVersionId: body.baseVersionId,
     });
-    notifyStateChanged(`hf_sync:${result.compositionName}`);
-    return c.json({ result, state: await buildWorkspaceState() });
+    const state = await finalizeStateMutation(
+      `hf_sync:${result.compositionName}`,
+      requestedThreadIdFrom(c),
+    );
+    return c.json({ result, state });
   });
 
   app.get("/api/hf/:name/files", async (c) => {
@@ -1727,8 +1944,11 @@ export function createVehStudioApp(
         commit: true,
         runner: deps.hyperframesRunner,
       });
-      notifyStateChanged(`hf_render:${name}`);
-      return c.json({ result, state: await buildWorkspaceState() });
+      const state = await finalizeStateMutation(
+        `hf_render:${name}`,
+        requestedThreadIdFrom(c),
+      );
+      return c.json({ result, state });
     } finally {
       lock.release();
       notifyJobUpdated();
@@ -1752,10 +1972,13 @@ export function createVehStudioApp(
       agent: body.agent ?? defaultAgent,
       model: body.model ?? defaultModel,
     });
-    notifyStateChanged(`thread_created:${thread.id}`);
+    const state = await finalizeStateMutation(
+      `thread_created:${thread.id}`,
+      thread.id,
+    );
     return c.json({
       thread,
-      state: await buildWorkspaceState(thread.id),
+      state,
     });
   });
 
@@ -1765,11 +1988,21 @@ export function createVehStudioApp(
     if (!deleted) {
       throw new StudioHttpError(404, `Thread \`${threadId}\` not found.`);
     }
-    const nextThread = db.getOrCreateDefaultThread(defaultAgent, defaultModel);
-    notifyStateChanged(`thread_deleted:${threadId}`);
+    const preferredThreadId = requestedThreadIdFrom(c);
+    const preservedThread =
+      preferredThreadId && preferredThreadId !== threadId
+        ? db.getThread(preferredThreadId)
+        : null;
+    const nextThread =
+      preservedThread ??
+      db.getOrCreateDefaultThread(defaultAgent, defaultModel);
+    const state = await finalizeStateMutation(
+      `thread_deleted:${threadId}`,
+      nextThread.id,
+    );
     return c.json({
       deleted: true,
-      state: await buildWorkspaceState(nextThread.id),
+      state,
     });
   });
 
@@ -2084,11 +2317,11 @@ export function createVehStudioApp(
         threadId: thread.id,
         message: { ...assistantMsg },
       });
-      notifyStateChanged("agent_chat");
+      const state = await finalizeStateMutation("agent_chat", thread.id);
 
       return c.json({
         message: assistantMsg,
-        state: await buildWorkspaceState(thread.id),
+        state,
       });
     } catch (err) {
       if (workingBackup) {

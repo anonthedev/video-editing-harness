@@ -3,20 +3,25 @@ import type {
   AgentTraceEvent,
   AgentTransport,
   AgentUsage,
-} from "@veh/agents";
+} from "@shilp/agents";
 import type {
   AudioMixDocument,
   BrollDocument,
   DraftPlaybackPlan,
   EdlDocument,
+  ExportFitMode,
+  ExportPlatformPreset,
+  ExportQuality,
   FaceTrackDocument,
   HyperframesRenderMode,
   ProjectManifest,
   SourceClipsDocument,
+  StarterSocialCopy,
   TranscriptDocument,
   VersionNode,
   VersionTreeDocument,
-} from "@veh/core";
+  VideoEncoderKind,
+} from "@shilp/core";
 
 export type StudioJobKind =
   | "analyze"
@@ -28,6 +33,7 @@ export type StudioJobKind =
   | "enhance_audio"
   | "assemble_clips"
   | "capture_web"
+  | "export"
   | "agent_chat";
 
 export interface ActiveStudioJob {
@@ -198,4 +204,88 @@ export interface StudioRenderHyperframesPayload {
   label?: string;
   preserveBaseAudio?: boolean;
   skipCheck?: boolean;
+}
+
+export interface StudioEncoderInfo {
+  encoder: Exclude<VideoEncoderKind, "auto">;
+  label: string;
+  available: boolean;
+  hardware: boolean;
+  device?: string;
+  detail?: string;
+}
+
+export interface StudioExportFileInfo {
+  fileName: string;
+  relativePath: string;
+  absolutePath: string;
+  kind: "video" | "subtitle" | "image" | "other";
+  sizeBytes: number;
+  updatedAt: string;
+  downloadUrl: string;
+}
+
+export interface StudioExportsOverview {
+  exports: StudioExportFileInfo[];
+  preferredEncoder: StudioEncoderInfo;
+  encoders: StudioEncoderInfo[];
+  socialCopy: StarterSocialCopy;
+}
+
+export interface StudioExportVideoPayload {
+  versionId?: string;
+  preset?: ExportPlatformPreset;
+  quality?: ExportQuality;
+  fitMode?: ExportFitMode;
+  encoder?: VideoEncoderKind;
+  includeSrt?: boolean;
+  includeVtt?: boolean;
+  thumbnailTimeMs?: number;
+}
+
+export interface StudioLauncherProjectItem {
+  name: string;
+  workspaceDir: string;
+  isEmpty: boolean;
+  versionCount: number;
+  headId: string | null;
+  clipCount: number;
+  durationMs: number;
+  width?: number;
+  height?: number;
+  updatedAt: string;
+  source: "recent" | "discovered";
+}
+
+export interface StudioLauncherState {
+  activeWorkspaceDir: string | null;
+  defaultParentDir: string;
+  projects: StudioLauncherProjectItem[];
+}
+
+export interface StudioDoctorCheckItem {
+  id: string;
+  category: "runtime" | "media" | "models" | "keys" | "agents";
+  label: string;
+  status: "ok" | "warn" | "fail";
+  summary: string;
+  detail?: string;
+  fixHint?: string;
+}
+
+export interface StudioDoctorReport {
+  ok: boolean;
+  timestamp: string;
+  platform: string;
+  arch: string;
+  nodeVersion: string;
+  preferredEncoder: string;
+  encoders: StudioEncoderInfo[];
+  availableAgents: string[];
+  checks: StudioDoctorCheckItem[];
+  summary: {
+    ok: number;
+    warn: number;
+    fail: number;
+  };
 }

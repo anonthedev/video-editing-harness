@@ -14,7 +14,7 @@ Run `pnpm test`.
 - [x] Executes EDL mutations (`apply_edl_ops`, **Undo** via `revisions/`, **Reset**) and rough-cut rendering over HTTP, verifies `versions.json` commits and checkout/label/delete (reparenting direct children and rejecting `v0` / active `headId` deletion).
 - [x] Executes B-roll placement mutations (`add_clip`, `update_clip`, `remove_clip`, overlap rejection) and HyperFrames endpoints (`init`, `sync`, file read/write with `media/` write block, `check`, `render`) over HTTP with injectable runners.
 - [x] Streams `AgentTraceEvent` messages over SSE during `POST /api/agent/chat`, aborts an in-flight agent process cleanly via `POST /api/agent/stop` (releasing `WorkspaceJobLock`), and leaves `versions.json` unchanged when an agent turn does not render.
-- [x] Parses `veh studio` CLI flags (`--port`, `--no-open`, `--agent`, `--model`, `--workspace`) cleanly and validates client bundle compilation (`apps/studio` Vite build + TypeScript typecheck).
+- [x] Parses `shilp studio` CLI flags (`--port`, `--no-open`, `--agent`, `--model`, `--workspace`) cleanly and validates client bundle compilation (`apps/studio` Vite build + TypeScript typecheck).
 
 ## On a local machine
 
@@ -24,10 +24,10 @@ Fill these in when you run it.
 - Node.js version: v24.4.1
 - Browser: Chromium 161.0.8219.4 (via Playwright 1.66.1)
 - Agent CLI: codex-cli 0.180.0
-- Sample video(s): `input_1.mp4` (`478×850`, `11.13s`) in isolated `/tmp/veh-proof-06` scratch workspace
+- Sample video(s): `input_1.mp4` (`478×850`, `11.13s`) in isolated `/tmp/shilp-proof-06` scratch workspace
 - Date: 2026-12-30
 
-- [x] `veh studio <video.mp4>` opens `http://127.0.0.1:4173` offline without calling Deepgram upfront, shows all five dockable panels, plays the source video with responsive scrubbing, and toggles **Safe zones** and **Face boxes** overlays (including one-click offline **Track faces** when `faces.json` is absent).
+- [x] `shilp studio <video.mp4>` opens `http://127.0.0.1:4173` offline without calling Deepgram upfront, shows the three-zone studio workbench (tool rail + drawer, full-height cinema monitor, collapsible Agent Chat), plays the source video with responsive drag scrubbing, and toggles **Safe zones** and **Face tracking** overlays (including one-click offline **Track faces** when `faces.json` is absent).
 - [x] Clicking **Analyze video**, dropping filler words or word ranges in **Transcript & EDL**, and pressing play previews the rough cut immediately via client-side **Draft EDL** skip-playback (including **Undo**), and clicking **Render rough cut** commits a new version and updates **Version Tree**.
 - [x] Checking out an earlier version, editing a label, setting **Branch from**, and deleting a non-head version in **Version Tree** restores workspace state and updates the preview without mutating sibling branches.
 - [x] Creating and editing a composition in **HyperFrames** live-updates `<hyperframes-player>` with synced audio, runs **Run check**, and commits a `hyperframes` version on **Render**.
@@ -35,4 +35,4 @@ Fill these in when you run it.
 
 ## Record
 
-All automated (`22/22` files, `70/70` tests) and all five live browser proofs passed against `veh studio --no-open --port 4173` on Node.js `v24.4.1` with zero uncaught page errors, confirmed visually via screenshots of offline face tracking + safe zones, Draft EDL skip-playback (`2.54s` jump past dropped leading words), `<hyperframes-player>` live preview + CodeMirror 6 editing + `hyperframes check` (`PASS`) + `v4` overlay commit, Version Tree (`v0 -> v1 -> v3 -> v4` with branch/checkout/delete), B-roll `v3` commit, and live `codex` Agent Chat streaming + `Stop` cancellation.
+All automated (`22/22` files, `70/70` tests) and all five live browser proofs passed against `shilp studio --no-open --port 4173` on Node.js `v24.4.1` with zero uncaught page errors, confirmed visually via screenshots of offline face tracking + safe zones, Draft EDL skip-playback (`2.54s` jump past dropped leading words), `<hyperframes-player>` live preview + CodeMirror 6 editing + `hyperframes check` (`PASS`) + `v4` overlay commit, Version Tree (`v0 -> v1 -> v3 -> v4` with branch/checkout/delete), B-roll `v3` commit, and live `codex` Agent Chat streaming + `Stop` cancellation.

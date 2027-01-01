@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { AgentName, AgentTraceEvent, AgentUsage } from "@veh/agents";
+import type { AgentName, AgentTraceEvent, AgentUsage } from "@shilp/agents";
 import type {
   StudioAssetCategory,
   StudioAssetItem,

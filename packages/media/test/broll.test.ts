@@ -64,7 +64,7 @@ describe("B-roll stock search, Playwright HTML rendering, guardrails, and compos
   it("normalizes Pixabay & Pexels search results, auto-selects provider, fails on missing keys, and blocks non-http URLs", async () => {
     const origPixabay = process.env.PIXABAY_API_KEY;
     const origPexels = process.env.PEXELS_API_KEY;
-    const emptyDir = await mkdtemp(path.join(os.tmpdir(), "veh-env-"));
+    const emptyDir = await mkdtemp(path.join(os.tmpdir(), "shilp-env-"));
     tempDirs.push(emptyDir);
 
     try {
@@ -178,7 +178,7 @@ describe("B-roll stock search, Playwright HTML rendering, guardrails, and compos
 
   it("filters and ranks Pixabay variants for the workspace before applying the result limit", async () => {
     vi.stubEnv("PIXABAY_API_KEY", "test");
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-stock-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-stock-"));
     tempDirs.push(dir);
     const videoPath = path.join(dir, "main.mp4");
     await createSampleMp4(videoPath, 0.4, "478x850");
@@ -269,7 +269,7 @@ describe("B-roll stock search, Playwright HTML rendering, guardrails, and compos
   });
 
   it("rejects a stale wide stock cutaway on portrait input but allows a card or a reframed input", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-stock-render-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-stock-render-"));
     tempDirs.push(dir);
     const videoPath = path.join(dir, "main.mp4");
     await createSampleMp4(videoPath, 1, "180x320");
@@ -297,9 +297,9 @@ describe("B-roll stock search, Playwright HTML rendering, guardrails, and compos
   });
 
   it("enforces assets/generated/ boundary and renders offline SVG/HTML to PNG and MP4 via Playwright", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-html-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-html-"));
     tempDirs.push(dir);
-    const workspaceDir = path.join(dir, "clip.veh");
+    const workspaceDir = path.join(dir, "clip.shilp");
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="360" viewBox="0 0 540 360">
       <rect width="540" height="360" rx="24" fill="#111827"/>
@@ -371,7 +371,7 @@ describe("B-roll stock search, Playwright HTML rendering, guardrails, and compos
   }, 30000);
 
   it("composites multiple B-roll clips (cutaway video + Ken Burns card + split video) in one pass and protects source footage", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-broll-e2e-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-broll-e2e-"));
     tempDirs.push(dir);
 
     const mainVideo = path.join(dir, "main.mp4");

@@ -9,9 +9,15 @@ import {
   AudioEnhanceProviderSchema,
   BrollLayoutSchema,
   buildVersionTreeHierarchy,
+  ExportFitModeSchema,
+  ExportPlatformPresetSchema,
+  ExportQualitySchema,
   type AudioEnhancePreset,
   type AudioEnhanceProvider,
   type BrollLayout,
+  type ExportFitMode,
+  type ExportPlatformPreset,
+  type ExportQuality,
   formatCompactTranscript,
   formatMsAsSeconds,
   formatVersionTree,
@@ -22,13 +28,15 @@ import {
   readProjectManifest,
   readTranscript,
   readVersionTree,
+  VideoEncoderKindSchema,
   WebCaptureActionsSchema,
   workspacePaths,
   writeEdl,
   type FramingMode,
   type HyperframesRenderMode,
   type HyperframesTemplate,
-} from "@veh/core";
+  type VideoEncoderKind,
+} from "@shilp/core";
 import {
   addSourceClip,
   analyzeVideo,
@@ -43,6 +51,10 @@ import {
   enhanceAudio,
   ensureProjectWorkspace,
   ensureVersionTree,
+  exportSubtitles,
+  exportVideo,
+  extractThumbnail,
+  formatDoctorReport,
   getBrollPlan,
   getVersionAlignedTranscript,
   getVersionDetails,
@@ -60,21 +72,22 @@ import {
   resolveVersionVideoPath,
   restoreDeclarativeStateForVersion,
   restoreWorkingStateBackup,
+  runDoctor,
   scanWorkspaceSources,
   searchStockBroll,
   syncHyperframesContext,
   trackFaces,
   type StockOrientation,
   type StockProviderChoice,
-} from "@veh/media";
-import { startStdioMcpServer } from "@veh/mcp-server";
+} from "@shilp/media";
+import { startStdioMcpServer } from "@shilp/mcp-server";
 import {
   assertAgentAvailable,
   getAgentAdapter,
   listAgentInfo,
   resolveDefaultAgent,
-} from "@veh/agents";
-import { startVehStudioServer } from "@veh/studio";
+} from "@shilp/agents";
+import { startShilpStudioServer } from "@shilp/studio";
 
 interface ParsedCli {
   command: string | undefined;
@@ -111,13 +124,18 @@ interface ParsedCli {
     input?: string;
     captureMode?: "video" | "image";
     hfMode?: HyperframesRenderMode;
-    quality?: "working" | "source";
+    quality?: string;
     template?: HyperframesTemplate;
     port?: number;
     noOpen: boolean;
     preserveAudio?: boolean;
     skipCheck: boolean;
-    preset?: AudioEnhancePreset;
+    preset?: string;
+    encoder?: VideoEncoderKind;
+    fit?: ExportFitMode;
+    srt: boolean;
+    vtt: boolean;
+    thumbMs?: number;
     music?: string;
     musicDb?: number;
     noDuck: boolean;
@@ -142,6 +160,8 @@ export function parseCliArgs(argv: string[]): ParsedCli {
     overlays: false,
     transparent: false,
     skipCheck: false,
+    srt: false,
+    vtt: false,
     noDuck: false,
     noCommit: false,
     noOpen: false,
@@ -198,10 +218,8 @@ export function parseCliArgs(argv: string[]): ParsedCli {
       flags.aspect = argv[++i];
     } else if (arg === "--quality") {
       const val = argv[++i];
-      if (val !== "working" && val !== "source") {
-        throw new Error(
-          `Invalid --quality value \`${val ?? ""}\`. Expected working or source.`,
-        );
+      if (!val) {
+        throw new Error("Missing value after --quality");
       }
       flags.quality = val;
     } else if (arg === "--mode") {
@@ -226,7 +244,17 @@ export function parseCliArgs(argv: string[]): ParsedCli {
     } else if (arg === "--skip-check") {
       flags.skipCheck = true;
     } else if (arg === "--preset") {
-      flags.preset = AudioEnhancePresetSchema.parse(argv[++i]);
+      flags.preset = argv[++i];
+    } else if (arg === "--encoder") {
+      flags.encoder = VideoEncoderKindSchema.parse(argv[++i]);
+    } else if (arg === "--fit") {
+      flags.fit = ExportFitModeSchema.parse(argv[++i]);
+    } else if (arg === "--srt") {
+      flags.srt = true;
+    } else if (arg === "--vtt") {
+      flags.vtt = true;
+    } else if (arg === "--thumb-ms") {
+      flags.thumbMs = Number(argv[++i]);
     } else if (arg === "--music") {
       flags.music = argv[++i];
     } else if (arg === "--music-db") {
@@ -286,27 +314,49 @@ export function parseCliArgs(argv: string[]): ParsedCli {
 }
 
 const COMMAND_HELP: Record<string, string> = {
-  init: [
-    "veh init — initialize a folder-first project workspace (empty or seeded with one or more video clips)",
+  doctor: [
+    "shilp doctor — verify Node.js >=22.19, FFmpeg, GPU H.264 encoders, Playwright Chromium, bundled models, API keys, and installed local coding agents",
     "",
-    "Usage: veh init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
+    "Usage: shilp doctor [--json]",
+  ].join("\n"),
+  export: [
+    "shilp export — export platform-ready MP4s (with GPU acceleration), .srt/.vtt subtitles, and thumbnails into <workspace>/exports/",
+    "",
+    "Usage: shilp export <workspace> [options]",
+    "",
+    "Options:",
+    "      --preset <source|reels_tiktok|youtube_shorts|youtube_16_9|linkedin_4_5|square_1_1>  Platform preset (default: source)",
+    "      --quality <high|balanced|compact>  Encoding quality tier (default: high)",
+    "      --fit <cover|contain>              Aspect fit mode: face-centered cover or blurred-backdrop contain (default: cover)",
+    "      --encoder <auto|libx264|h264_nvenc|h264_videotoolbox|h264_vaapi|h264_qsv>  H.264 encoder (default: auto)",
+    "      --srt                              Also export aligned .srt subtitles",
+    "      --vtt                              Also export aligned .vtt subtitles",
+    "      --thumb-ms <ms>                    Also extract a PNG thumbnail at <ms>",
+    "      --from <id>                        Version id to export (default: active head)",
+    "  -o, --out <file>                       Copy exported MP4 to an extra path",
+    "      --json                             Emit structured JSON output",
+  ].join("\n"),
+  init: [
+    "shilp init — initialize a folder-first project workspace (empty or seeded with one or more video clips)",
+    "",
+    "Usage: shilp init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
     "",
     "Notes:",
     "  Creates <folder>/sources/, assets/, versions/, output/, and studio.db.",
-    "  Drop clips into <folder>/sources/ at any time or attach them in `veh studio <folder>`.",
+    "  Drop clips into <folder>/sources/ at any time or attach them in `shilp studio <folder>`.",
   ].join("\n"),
   clips: [
-    "veh clips — list, add, or assemble multiple source clips into a unified timeline",
+    "shilp clips — list, add, or assemble multiple source clips into a unified timeline",
     "",
     "Subcommands:",
-    "  veh clips list <workspace> [--json]",
-    "  veh clips add <workspace> <file> [--label <name>] [--json]",
-    "  veh clips assemble <workspace> [clipId1 clipId2 ...] [--quality working|source] [--label <name>] [--json]",
+    "  shilp clips list <workspace> [--json]",
+    "  shilp clips add <workspace> <file> [--label <name>] [--json]",
+    "  shilp clips assemble <workspace> [clipId1 clipId2 ...] [--quality working|source] [--label <name>] [--json]",
   ].join("\n"),
   audio: [
-    "veh audio — studio voice isolation (ElevenLabs API or local FFmpeg/RNNoise), auto-ducked music & mastering",
+    "shilp audio — studio voice isolation (ElevenLabs API or local FFmpeg/RNNoise), auto-ducked music & mastering",
     "",
-    "Usage: veh audio <workspace> [options]",
+    "Usage: shilp audio <workspace> [options]",
     "",
     "Options:",
     "      --provider <auto|elevenlabs|local>  Isolation engine (default: auto -> ElevenLabs when ELEVENLABS_API_KEY is set)",
@@ -321,9 +371,9 @@ const COMMAND_HELP: Record<string, string> = {
     "      --json                  Emit structured JSON output",
   ].join("\n"),
   agents: [
-    "veh agents — list all supported local coding agents and show which CLIs are installed on PATH",
+    "shilp agents — list all supported local coding agents and show which CLIs are installed on PATH",
     "",
-    "Usage: veh agents [--json]",
+    "Usage: shilp agents [--json]",
     "",
     "Notes:",
     "  Supports built-in CLI & ACP agents (codex, claude, opencode, antigravity/agy, cursor, gemini,",
@@ -331,12 +381,12 @@ const COMMAND_HELP: Record<string, string> = {
     '  plus any custom ACP agent via `--agent "acp:<command> [args...]"`.',
   ].join("\n"),
   studio: [
-    "veh studio — launch the local browser studio UI for a video or workspace",
+    "shilp studio — launch the local browser studio UI (Project Launcher when called with no arguments, or directly on a video/folder)",
     "",
-    "Usage: veh studio <video-or-workspace> [options]",
+    "Usage: shilp studio [video-or-workspace] [options]",
     "",
     "Options:",
-    "  -w, --workspace <dir>         Override .veh workspace directory",
+    "  -w, --workspace <dir>         Override .shilp workspace directory",
     "      --port <n>                Local port on 127.0.0.1 (default: 4173)",
     "      --no-open                 Do not automatically open the browser",
     "  -a, --agent <name|acp:cmd>    Default agent in Agent Chat (auto-detects installed CLI if omitted)",
@@ -344,17 +394,17 @@ const COMMAND_HELP: Record<string, string> = {
     "",
     "Notes:",
     "  Binds strictly to 127.0.0.1 and lazily initializes workspace metadata without calling Deepgram upfront.",
-    "  Run `veh agents` to see installed coding agents.",
+    "  Run `shilp agents` to see installed coding agents.",
   ].join("\n"),
   edit: [
-    "veh edit — run a local coding agent (CLI or ACP) against a video or workspace",
+    "shilp edit — run a local coding agent (CLI or ACP) against a video or workspace",
     "",
-    'Usage: veh edit <video-or-workspace> "<prompt>" [options]',
+    'Usage: shilp edit <video-or-workspace> "<prompt>" [options]',
     "",
     "Options:",
     "  -a, --agent <name|acp:cmd>    Coding agent to drive (e.g. codex, claude, opencode, antigravity, cursor, gemini, copilot, kiro, goose, amp, droid, qwen, cline, kilo, vibe, auggie, kimi, junie, devin, pi, or `acp:<cmd>`)",
     "  -m, --model <model>           Model override for the chosen agent",
-    "  -w, --workspace <dir>         Override .veh workspace directory",
+    "  -w, --workspace <dir>         Override .shilp workspace directory",
     "      --from <id>               Branch from a specific version id (default: active head)",
     "      --label <name>            Label any newly committed version",
     "      --no-commit               Run without committing new version nodes",
@@ -367,28 +417,28 @@ const COMMAND_HELP: Record<string, string> = {
     "  A new version node is created only when the agent executes a render tool without --no-commit.",
   ].join("\n"),
   analyze: [
-    "veh analyze — probe video, compute RMS/VAD, transcribe words with fillers, and initialize EDL",
+    "shilp analyze — probe video, compute RMS/VAD, transcribe words with fillers, and initialize EDL",
     "",
-    "Usage: veh analyze <video> [options]",
+    "Usage: shilp analyze <video> [options]",
     "",
     "Options:",
-    "  -w, --workspace <dir>       Override .veh workspace directory",
+    "  -w, --workspace <dir>       Override .shilp workspace directory",
     "      --force                 Re-run transcription even if cached transcript.json exists",
     "      --json                  Emit structured JSON output",
   ].join("\n"),
   transcript: [
-    "veh transcript — print the word-indexed transcript with fillers, breaths, and pauses",
+    "shilp transcript — print the word-indexed transcript with fillers, breaths, and pauses",
     "",
-    "Usage: veh transcript <workspace> [options]",
+    "Usage: shilp transcript <workspace> [options]",
     "",
     "Options:",
     "      --from <id>             Project timestamps onto a specific version id (default: active head)",
     "      --json                  Emit structured JSON output",
   ].join("\n"),
   render: [
-    "veh render — compile the EDL into RMS-snapped segments and render the rough-cut MP4",
+    "shilp render — compile the EDL into RMS-snapped segments and render the rough-cut MP4",
     "",
-    "Usage: veh render <workspace> [options]",
+    "Usage: shilp render <workspace> [options]",
     "",
     "Options:",
     "      --from <id>             Base version id to branch from (default: active head)",
@@ -400,24 +450,24 @@ const COMMAND_HELP: Record<string, string> = {
     "      --json                  Emit structured JSON output",
   ].join("\n"),
   faces: [
-    "veh faces — run local offline YuNet ONNX face detection and multi-frame tracking",
+    "shilp faces — run local offline YuNet ONNX face detection and multi-frame tracking",
     "",
-    "Usage: veh faces <video-or-workspace> [options]",
+    "Usage: shilp faces <video-or-workspace> [options]",
     "",
     "Options:",
-    "  -w, --workspace <dir>       Override .veh workspace directory",
+    "  -w, --workspace <dir>       Override .shilp workspace directory",
     "      --from <id>             Track faces on a specific version id (default: active head)",
     "      --fps <n>               Sampling rate in fps (default: 4)",
     "      --force                 Re-run detection even if faces.json is cached",
     "      --json                  Emit structured JSON output",
   ].join("\n"),
   reframe: [
-    "veh reframe — face-tracked crop, aspect-ratio reframing, and punch-in zoom",
+    "shilp reframe — face-tracked crop, aspect-ratio reframing, and punch-in zoom",
     "",
-    "Usage: veh reframe <video-or-workspace> [options]",
+    "Usage: shilp reframe <video-or-workspace> [options]",
     "",
     "Options:",
-    "  -w, --workspace <dir>       Override .veh workspace directory",
+    "  -w, --workspace <dir>       Override .shilp workspace directory",
     "      --from <id>             Base version id to reframe (default: active head)",
     "      --label <name>          Label the committed version",
     "      --no-commit             Render without committing to versions.json",
@@ -434,12 +484,12 @@ const COMMAND_HELP: Record<string, string> = {
     "      --json                  Emit structured JSON output",
   ].join("\n"),
   "contact-sheet": [
-    "veh contact-sheet — render a timestamped keyframe PNG grid for visual inspection",
+    "shilp contact-sheet — render a timestamped keyframe PNG grid for visual inspection",
     "",
-    "Usage: veh contact-sheet <video-or-workspace> [options]",
+    "Usage: shilp contact-sheet <video-or-workspace> [options]",
     "",
     "Options:",
-    "  -w, --workspace <dir>       Override .veh workspace directory",
+    "  -w, --workspace <dir>       Override .shilp workspace directory",
     "      --from <id>             Inspect a specific version id (default: active head)",
     "      --cols <n>              Grid columns (default: 4)",
     "      --rows <n>              Grid rows (default: 3)",
@@ -450,131 +500,137 @@ const COMMAND_HELP: Record<string, string> = {
     "      --json                  Emit structured JSON output",
   ].join("\n"),
   broll: [
-    "veh broll — source stock clips, record interactive web demos, render SVG/HTML visuals, and composite B-roll",
+    "shilp broll — source stock clips, record interactive web demos, render SVG/HTML visuals, and composite B-roll",
     "",
     "Subcommands:",
-    '  veh broll search "<query>" [--workspace <dir>] [--aspect source|<w:h>] [--layout cutaway|card|split] [--provider auto|pixabay|pexels] [--kind video|image] [--orientation any|vertical|horizontal] [--limit <n>] [--json]',
-    "  veh broll download <url> --workspace <dir> [--name <filename>] [--json]",
-    "  veh broll capture-web <url> --workspace <dir> [--mode video|image] [--duration <sec>] [--scroll-px <px> | --actions <json>] [--width <px>] [--height <px>] [--name <filename>] [--json]",
-    "  veh broll render-html <file> --workspace <dir> [--mode image|video] [--duration <sec>] [--width <px>] [--height <px>] [--transparent] [--name <filename>] [--json]",
-    "  veh broll plan <workspace> [--json]",
-    "  veh broll render <workspace> [--from <id>] [--input <video>] [--label <name>] [--no-commit] [--out <file>] [--json]",
+    '  shilp broll search "<query>" [--workspace <dir>] [--aspect source|<w:h>] [--layout cutaway|card|split] [--provider auto|pixabay|pexels] [--kind video|image] [--orientation any|vertical|horizontal] [--limit <n>] [--json]',
+    "  shilp broll download <url> --workspace <dir> [--name <filename>] [--json]",
+    "  shilp broll capture-web <url> --workspace <dir> [--mode video|image] [--duration <sec>] [--scroll-px <px> | --actions <json>] [--width <px>] [--height <px>] [--name <filename>] [--json]",
+    "  shilp broll render-html <file> --workspace <dir> [--mode image|video] [--duration <sec>] [--width <px>] [--height <px>] [--transparent] [--name <filename>] [--json]",
+    "  shilp broll plan <workspace> [--json]",
+    "  shilp broll render <workspace> [--from <id>] [--input <video>] [--label <name>] [--no-commit] [--out <file>] [--json]",
   ].join("\n"),
   hf: [
-    "veh hf — scaffold, validate, preview, and render HyperFrames HTML/CSS/GSAP compositions, kinetic captions, and PiP overlays",
+    "shilp hf — scaffold, validate, preview, and render HyperFrames HTML/CSS/GSAP compositions, kinetic captions, and PiP overlays",
     "",
     "Subcommands:",
-    "  veh hf init <workspace> [--name <name>] [--template overlay|pip|blank] [--from <id>] [--width <px>] [--height <px>] [--duration <sec>] [--fps <n>] [--force] [--json]",
-    "  veh hf sync <workspace> [--name <name>] [--from <id>] [--json]",
-    "  veh hf check <workspace> [--name <name>] [--mode overlay|composition] [--json]",
-    "  veh hf preview <workspace> [--name <name>] [--port <n>]",
-    '  veh hf render <workspace> [--name <name>] [--mode overlay|composition] [--from <id>] [--label "<name>"] [--no-commit] [--preserve-audio|--composition-audio] [--skip-check] [--out <file>] [--json]',
+    "  shilp hf init <workspace> [--name <name>] [--template overlay|pip|blank] [--from <id>] [--width <px>] [--height <px>] [--duration <sec>] [--fps <n>] [--force] [--json]",
+    "  shilp hf sync <workspace> [--name <name>] [--from <id>] [--json]",
+    "  shilp hf check <workspace> [--name <name>] [--mode overlay|composition] [--json]",
+    "  shilp hf preview <workspace> [--name <name>] [--port <n>]",
+    '  shilp hf render <workspace> [--name <name>] [--mode overlay|composition] [--from <id>] [--label "<name>"] [--no-commit] [--preserve-audio|--composition-audio] [--skip-check] [--out <file>] [--json]',
   ].join("\n"),
   versions: [
-    "veh versions — inspect, switch, label, and delete nodes in the workspace version tree",
+    "shilp versions — inspect, switch, label, and delete nodes in the workspace version tree",
     "",
     "Subcommands:",
-    "  veh versions <workspace> [--json]                  Show rooted version tree (* marks active head)",
-    "  veh versions show <workspace> <id> [--json]        Show metadata, lineage, children, and state files",
-    "  veh versions checkout <workspace> <id> [--json]    Switch head, update output/current.mp4, restore state",
-    '  veh versions label <workspace> <id> "<label>"      Set or clear ("") a human-readable label on <id>',
-    "  veh versions delete <workspace> <id> [--json]      Delete <id> and reparent its direct children to its parent",
+    "  shilp versions <workspace> [--json]                  Show rooted version tree (* marks active head)",
+    "  shilp versions show <workspace> <id> [--json]        Show metadata, lineage, children, and state files",
+    "  shilp versions checkout <workspace> <id> [--json]    Switch head, update output/current.mp4, restore state",
+    '  shilp versions label <workspace> <id> "<label>"      Set or clear ("") a human-readable label on <id>',
+    "  shilp versions delete <workspace> <id> [--json]      Delete <id> and reparent its direct children to its parent",
   ].join("\n"),
   checkout: [
-    "veh checkout — switch active head to <id>, update output/current.mp4 symlink, and restore declarative state",
+    "shilp checkout — switch active head to <id>, update output/current.mp4 symlink, and restore declarative state",
     "",
-    "Usage: veh checkout <workspace> <id> [--json]",
+    "Usage: shilp checkout <workspace> <id> [--json]",
   ].join("\n"),
   mcp: [
-    "veh mcp — start the stdio MCP server exposing all deterministic editing & versioning tools",
+    "shilp mcp — start the stdio MCP server exposing all deterministic editing & versioning tools",
     "",
-    "Usage: veh mcp [--workspace <dir>] [--from <id>] [--label <name>] [--no-commit] [--allow-output <path>]",
+    "Usage: shilp mcp [--workspace <dir>] [--from <id>] [--label <name>] [--no-commit] [--allow-output <path>]",
   ].join("\n"),
 };
 
 function usage(): string {
   return [
-    "veh — local-first short-form video editing harness",
+    "shilp — local-first short-form video editing harness",
     "",
     "Usage:",
-    "  veh <command> [arguments] [options]",
-    "  veh help [command]",
+    "  shilp <command> [arguments] [options]",
+    "  shilp help [command]",
     "",
-    "Project Init, Multi-Clip & Audio Mastering:",
-    "  veh init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
+    "Project Init, Diagnostics, Multi-Clip, Audio & Export:",
+    "  shilp doctor [--json]",
+    "      Check Node >=22.19, FFmpeg, GPU H.264 encoders, Playwright, bundled models, API keys & coding agents.",
+    "  shilp studio [video-or-workspace] [--port <n>] [--no-open] [--agent <name|acp:cmd>] [--model <model>]",
+    "      Open the Project Launcher (no args) or launch Studio directly on a folder/video.",
+    "  shilp init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
     "      Create a folder-first project workspace (empty or seeded with source videos).",
-    "  veh clips list|add|assemble <workspace> [...]",
+    "  shilp clips list|add|assemble <workspace> [...]",
     "      Inspect dropped/attached source clips and stitch multiple takes into one timeline.",
-    "  veh audio <workspace> [--preset isolate_voice|clean_voice|podcast_studio|light_cleanup] [--music <file>] [--music-db <dB>] [--from <id>] [--label <name>] [--json]",
-    "      Neural background-voice removal (RNNoise), foreground gating, vocal polish, and ducked music (-c:v copy).",
+    "  shilp audio <workspace> [--provider auto|elevenlabs|local] [--preset ...] [--music <file>] [--from <id>] [--label <name>] [--json]",
+    "      Voice isolation (ElevenLabs API or local FFmpeg/RNNoise) + auto-ducked music (-c:v copy).",
+    "  shilp export <workspace> [--preset source|reels_tiktok|youtube_shorts|youtube_16_9|linkedin_4_5|square_1_1] [--srt] [--vtt] [--thumb-ms <ms>] [--json]",
+    "      Export platform-ready MP4s with GPU acceleration, aligned .srt/.vtt subtitles, and thumbnails.",
     "",
     "Agent Editing & MCP:",
-    '  veh edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent <name|acp:cmd>] [--workspace <dir>] [--out <file>] [--model <model>] [--no-normalize] [--json]',
+    '  shilp edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent <name|acp:cmd>] [--workspace <dir>] [--out <file>] [--model <model>] [--no-normalize] [--json]',
     "      Drive any local coding agent (CLI or ACP) over MCP; creates a version only when a render runs.",
-    "  veh agents [--json]",
+    "  shilp agents [--json]",
     "      List all supported coding agents and detect which CLIs are installed on PATH.",
-    "  veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent <name|acp:cmd>] [--model <model>]",
+    "  shilp studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent <name|acp:cmd>] [--model <model>]",
     "      Launch the local browser studio UI on 127.0.0.1:4173 for a single workspace.",
-    "  veh mcp [--workspace <dir>] [--from <id>] [--label <name>] [--no-commit] [--allow-output <path>]",
+    "  shilp mcp [--workspace <dir>] [--from <id>] [--label <name>] [--no-commit] [--allow-output <path>]",
     "      Start the stdio MCP server for external coding agents.",
     "",
     "Rough Cut & Transcript:",
-    "  veh analyze <video> [--workspace <dir>] [--force] [--json]",
+    "  shilp analyze <video> [--workspace <dir>] [--force] [--json]",
     "      Probe media, compute RMS/VAD, transcribe words with fillers, and initialize EDL.",
-    "  veh transcript <workspace> [--from <id>] [--json]",
+    "  shilp transcript <workspace> [--from <id>] [--json]",
     "      Print word-indexed transcript (projected onto active version timeline after rough cuts).",
-    "  veh render <workspace> [--from <id>] [--label <name>] [--no-commit] [--out <file>] [--no-normalize] [--json]",
+    "  shilp render <workspace> [--from <id>] [--label <name>] [--no-commit] [--out <file>] [--no-normalize] [--json]",
     "      Render RMS-snapped rough cut with crossfades and -14 LUFS audio; commits a version.",
     "",
     "Face Tracking, Reframing & Visual Inspection:",
-    "  veh faces <video-or-workspace> [--workspace <dir>] [--from <id>] [--fps <n>] [--force] [--json]",
+    "  shilp faces <video-or-workspace> [--workspace <dir>] [--from <id>] [--fps <n>] [--force] [--json]",
     "      Detect and track speaker faces offline via local YuNet ONNX into faces.json.",
-    "  veh reframe <video-or-workspace> [--workspace <dir>] [--from <id>] [--label <name>] [--no-commit] [--aspect source|<w:h>] [--mode auto|static|smooth_follow] [--zoom <factor>] [--eye-line <ratio>] [--track <id>] [--width <px>] [--height <px>] [--out <file>] [--json]",
+    "  shilp reframe <video-or-workspace> [--workspace <dir>] [--from <id>] [--label <name>] [--no-commit] [--aspect source|<w:h>] [--mode auto|static|smooth_follow] [--zoom <factor>] [--eye-line <ratio>] [--track <id>] [--width <px>] [--height <px>] [--out <file>] [--json]",
     "      Reframe or punch-in around the tracked speaker; commits a version with reframe.json.",
-    "  veh contact-sheet <video-or-workspace> [--workspace <dir>] [--from <id>] [--cols <n>] [--rows <n>] [--aspect source|<w:h>] [--safe-zones] [--overlays] [--out <file>] [--json]",
+    "  shilp contact-sheet <video-or-workspace> [--workspace <dir>] [--from <id>] [--cols <n>] [--rows <n>] [--aspect source|<w:h>] [--safe-zones] [--overlays] [--out <file>] [--json]",
     "      Render a timestamped keyframe PNG grid with optional face, crop, and 9:16 safe-zone overlays.",
     "",
     "B-Roll & Generated Visuals:",
-    '  veh broll search "<query>" [--workspace <dir>] [--aspect source|<w:h>] [--layout cutaway|card|split] [--provider auto|pixabay|pexels] [--kind video|image] [--orientation any|vertical|horizontal] [--limit <n>] [--json]',
+    '  shilp broll search "<query>" [--workspace <dir>] [--aspect source|<w:h>] [--layout cutaway|card|split] [--provider auto|pixabay|pexels] [--kind video|image] [--orientation any|vertical|horizontal] [--limit <n>] [--json]',
     "      Search Pixabay or Pexels stock videos/photos filtered to fit the target aspect ratio.",
-    "  veh broll download <url> --workspace <dir> [--name <filename>] [--json]",
+    "  shilp broll download <url> --workspace <dir> [--name <filename>] [--json]",
     "      Download a stock video or image into <workspace>/assets/stock/ and probe metadata.",
-    "  veh broll capture-web <url> --workspace <dir> [--mode video|image] [--duration <sec>] [--scroll-px <px> | --actions <json>] [--width <px>] [--height <px>] [--name <filename>] [--json]",
+    "  shilp broll capture-web <url> --workspace <dir> [--mode video|image] [--duration <sec>] [--scroll-px <px> | --actions <json>] [--width <px>] [--height <px>] [--name <filename>] [--json]",
     "      Inspect controls (image mode) or record timed interactive/scrolling web demos (video mode).",
-    "  veh broll render-html <file> --workspace <dir> [--mode image|video] [--duration <sec>] [--width <px>] [--height <px>] [--transparent] [--name <filename>] [--json]",
+    "  shilp broll render-html <file> --workspace <dir> [--mode image|video] [--duration <sec>] [--width <px>] [--height <px>] [--transparent] [--name <filename>] [--json]",
     "      Render offline SVG/HTML visuals strictly inside <workspace>/assets/generated/.",
-    "  veh broll plan <workspace> [--json]",
+    "  shilp broll plan <workspace> [--json]",
     "      Show declarative B-roll placements from broll.json.",
-    "  veh broll render <workspace> [--from <id>] [--input <video>] [--label <name>] [--no-commit] [--out <file>] [--json]",
+    "  shilp broll render <workspace> [--from <id>] [--input <video>] [--label <name>] [--no-commit] [--out <file>] [--json]",
     "      Composite all broll.json placements in one FFmpeg pass; commits a version.",
     "",
     "HyperFrames Motion Graphics & Kinetic Captions:",
-    "  veh hf init <workspace> [--name <name>] [--template overlay|pip|blank] [--from <id>] [--width <px>] [--height <px>] [--duration <sec>] [--fps <n>] [--force] [--json]",
+    "  shilp hf init <workspace> [--name <name>] [--template overlay|pip|blank] [--from <id>] [--width <px>] [--height <px>] [--duration <sec>] [--fps <n>] [--force] [--json]",
     "      Scaffold a HyperFrames composition with projected timings, face anchor, and media links.",
-    "  veh hf sync <workspace> [--name <name>] [--from <id>] [--json]",
+    "  shilp hf sync <workspace> [--name <name>] [--from <id>] [--json]",
     "      Refresh context.json/context.js and media symlinks from the active version.",
-    "  veh hf check <workspace> [--name <name>] [--mode overlay|composition] [--json]",
+    "  shilp hf check <workspace> [--name <name>] [--mode overlay|composition] [--json]",
     "      Run hyperframes lint and headless-browser check before rendering.",
-    "  veh hf preview <workspace> [--name <name>] [--port <n>]",
+    "  shilp hf preview <workspace> [--name <name>] [--port <n>]",
     "      Launch the live HyperFrames browser studio preview (never commits a version).",
-    '  veh hf render <workspace> [--name <name>] [--mode overlay|composition] [--from <id>] [--label "<name>"] [--no-commit] [--preserve-audio|--composition-audio] [--skip-check] [--out <file>] [--json]',
+    '  shilp hf render <workspace> [--name <name>] [--mode overlay|composition] [--from <id>] [--label "<name>"] [--no-commit] [--preserve-audio|--composition-audio] [--skip-check] [--out <file>] [--json]',
     "      Render transparent overlay or full composition MP4 and commit a hyperframes version.",
     "",
     "Versioning & Staged Edits:",
-    "  veh versions <workspace> [--json]",
+    "  shilp versions <workspace> [--json]",
     "      Display the rooted version tree (v0 -> v1 -> ...) with active head marked *.",
-    "  veh versions show <workspace> <id> [--json]",
+    "  shilp versions show <workspace> <id> [--json]",
     "      Show full metadata, lineage, children, video path, and state snapshots for <id>.",
-    "  veh versions checkout <workspace> <id> [--json]",
+    "  shilp versions checkout <workspace> <id> [--json]",
     "      Switch active head to <id>, update output/current.mp4 symlink, and restore state.",
-    '  veh versions label <workspace> <id> "<label>" [--json]',
+    '  shilp versions label <workspace> <id> "<label>" [--json]',
     '      Attach or clear ("") a human-readable label on <id>.',
-    "  veh versions delete <workspace> <id> [--json]",
+    "  shilp versions delete <workspace> <id> [--json]",
     "      Delete <id> and reparent its direct children to its parent (blocks v0 and active head).",
-    "  veh checkout <workspace> <id> [--json]",
-    "      Shorthand alias for `veh versions checkout <workspace> <id>`.",
+    "  shilp checkout <workspace> <id> [--json]",
+    "      Shorthand alias for `shilp versions checkout <workspace> <id>`.",
     "",
-    "Run `veh help <command>` or `veh <command> --help` for detailed flags on a single command.",
+    "Run `shilp help <command>` or `shilp <command> --help` for detailed flags on a single command.",
   ].join("\n");
 }
 
@@ -591,7 +647,7 @@ function splitVideoOrWorkspace(
 ): { videoPath?: string; workspaceDir?: string } {
   const abs = path.resolve(target);
   const isDir = existsSync(abs) && statSync(abs).isDirectory();
-  if (isDir || target.endsWith(".veh")) {
+  if (isDir || target.endsWith(".shilp")) {
     return { workspaceDir: abs };
   }
   return { videoPath: abs, workspaceDir: workspaceOverride };
@@ -619,11 +675,71 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 
   switch (parsed.command) {
+    case "doctor": {
+      const report = await runDoctor({
+        searchDirs: [process.cwd()],
+        agents: listAgentInfo(),
+      });
+      if (parsed.flags.json) {
+        process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+      } else {
+        process.stdout.write(`${formatDoctorReport(report)}\n`);
+      }
+      return report.ok ? 0 : 1;
+    }
+
+    case "export": {
+      const ws = parsed.positionals[0];
+      if (!ws) {
+        throw new Error(
+          "Usage: shilp export <workspace> [--preset source|reels_tiktok|youtube_shorts|youtube_16_9|linkedin_4_5|square_1_1] [--srt] [--vtt] [--thumb-ms <ms>]",
+        );
+      }
+      const preset = parsed.flags.preset
+        ? ExportPlatformPresetSchema.parse(parsed.flags.preset)
+        : undefined;
+      const quality = parsed.flags.quality
+        ? ExportQualitySchema.parse(parsed.flags.quality)
+        : undefined;
+      const resolvedOut = parsed.flags.out
+        ? path.resolve(parsed.flags.out)
+        : undefined;
+      const res = await exportVideo({
+        workspaceDir: ws,
+        versionId: parsed.flags.from,
+        preset,
+        quality,
+        fitMode: parsed.flags.fit,
+        encoder: parsed.flags.encoder,
+        includeSrt: parsed.flags.srt,
+        includeVtt: parsed.flags.vtt,
+        thumbnailTimeMs: parsed.flags.thumbMs,
+        outputPath: resolvedOut,
+        allowedOutputPaths: resolvedOut ? [resolvedOut] : undefined,
+      });
+      if (parsed.flags.json) {
+        process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      } else {
+        process.stdout.write(
+          [
+            `Exported:  ${res.outputPath}`,
+            ...(res.exportedCopyPath ? [`Copy:      ${res.exportedCopyPath}`] : []),
+            `Preset:    ${res.preset} (${res.width}x${res.height} @ ${res.fps}fps, ${formatMsAsSeconds(res.durationMs)})`,
+            `Encoder:   ${res.encoderUsed}${res.hardwareAccelerated ? " (GPU)" : ""}`,
+            ...(res.srtPath ? [`SRT:       ${res.srtPath}`] : []),
+            ...(res.vttPath ? [`VTT:       ${res.vttPath}`] : []),
+            ...(res.thumbnailPath ? [`Thumbnail: ${res.thumbnailPath}`] : []),
+          ].join("\n") + "\n",
+        );
+      }
+      return 0;
+    }
+
     case "init": {
       const folder = parsed.positionals[0];
       if (!folder) {
         throw new Error(
-          "Usage: veh init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
+          "Usage: shilp init <folder> [clip1.mp4 clip2.mp4 ...] [--json]",
         );
       }
       const extraClips = parsed.positionals.slice(1);
@@ -639,7 +755,7 @@ export async function runCli(argv: string[]): Promise<number> {
           [
             `Project:   ${res.workspaceDir}`,
             `Sources:   ${res.sources.clips.length} clip(s) (${path.join(res.workspaceDir, "sources")})`,
-            `Status:    ${res.isEmpty ? "empty — drop videos into sources/ or open `veh studio " + folder + "`" : "ready (v0 initialized)"}`,
+            `Status:    ${res.isEmpty ? "empty — drop videos into sources/ or open `shilp studio " + folder + "`" : "ready (v0 initialized)"}`,
           ].join("\n") + "\n",
         );
       }
@@ -651,7 +767,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const ws = parsed.positionals[1];
       if (!sub || !ws) {
         throw new Error(
-          "Usage: veh clips list|add|assemble <workspace> [...]",
+          "Usage: shilp clips list|add|assemble <workspace> [...]",
         );
       }
       if (sub === "list") {
@@ -673,7 +789,7 @@ export async function runCli(argv: string[]): Promise<number> {
       if (sub === "add") {
         const file = parsed.positionals[2];
         if (!file) {
-          throw new Error("Usage: veh clips add <workspace> <file> [--label <name>]");
+          throw new Error("Usage: shilp clips add <workspace> <file> [--label <name>]");
         }
         const res = await addSourceClip({
           workspaceDir: ws,
@@ -695,7 +811,10 @@ export async function runCli(argv: string[]): Promise<number> {
         const res = await assembleClips({
           workspaceDir: ws,
           clipIds: clipIds.length > 0 ? clipIds : undefined,
-          quality: parsed.flags.quality,
+          quality:
+            parsed.flags.quality === "working" || parsed.flags.quality === "source"
+              ? parsed.flags.quality
+              : undefined,
           width: parsed.flags.width,
           height: parsed.flags.height,
           fps: parsed.flags.fps,
@@ -723,7 +842,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const ws = parsed.positionals[0];
       if (!ws) {
         throw new Error(
-          "Usage: veh audio <workspace> [--preset isolate_voice|clean_voice|podcast_studio|light_cleanup] [--music <file>]",
+          "Usage: shilp audio <workspace> [--preset isolate_voice|clean_voice|podcast_studio|light_cleanup] [--music <file>]",
         );
       }
       const resolvedOut = parsed.flags.out
@@ -732,10 +851,13 @@ export async function runCli(argv: string[]): Promise<number> {
       const audioProvider: AudioEnhanceProvider | undefined = parsed.flags.provider
         ? AudioEnhanceProviderSchema.parse(parsed.flags.provider)
         : undefined;
+      const audioPreset: AudioEnhancePreset | undefined = parsed.flags.preset
+        ? AudioEnhancePresetSchema.parse(parsed.flags.preset)
+        : undefined;
       const res = await enhanceAudio({
         workspaceDir: ws,
         provider: audioProvider,
-        preset: parsed.flags.preset,
+        preset: audioPreset,
         musicPath: parsed.flags.music,
         musicVolumeDb: parsed.flags.musicDb,
         musicDucking: !parsed.flags.noDuck,
@@ -798,17 +920,12 @@ export async function runCli(argv: string[]): Promise<number> {
 
     case "studio": {
       const target = parsed.positionals[0];
-      if (!target) {
-        throw new Error(
-          "Usage: veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent <name|acp:cmd>] [--model <model>]",
-        );
-      }
       const chosenAgent = parsed.flags.agentExplicit
         ? parsed.flags.agent
         : resolveDefaultAgent();
       const adapter = getAgentAdapter(chosenAgent);
-      const running = await startVehStudioServer({
-        targetPath: target,
+      const running = await startShilpStudioServer({
+        ...(target ? { targetPath: target } : {}),
         workspaceDir: parsed.flags.workspace,
         port: parsed.flags.port,
         openBrowser: !parsed.flags.noOpen,
@@ -821,7 +938,7 @@ export async function runCli(argv: string[]): Promise<number> {
       process.stdout.write(
         [
           `Studio:    ${running.url}`,
-          `Workspace: ${running.workspaceDir}`,
+          `Workspace: ${running.workspaceDir ?? "Project Launcher"}`,
           "Press Ctrl+C to stop.",
         ].join("\n") + "\n",
       );
@@ -853,7 +970,7 @@ export async function runCli(argv: string[]): Promise<number> {
     case "analyze": {
       const videoPath = parsed.positionals[0];
       if (!videoPath) {
-        throw new Error("Usage: veh analyze <video> [--workspace <dir>]");
+        throw new Error("Usage: shilp analyze <video> [--workspace <dir>]");
       }
       const result = await analyzeVideo({
         videoPath,
@@ -892,7 +1009,7 @@ export async function runCli(argv: string[]): Promise<number> {
     case "transcript": {
       const workspaceDir = parsed.positionals[0];
       if (!workspaceDir) {
-        throw new Error("Usage: veh transcript <workspace> [--json]");
+        throw new Error("Usage: shilp transcript <workspace> [--json]");
       }
       const [aligned, edl] = await Promise.all([
         getVersionAlignedTranscript(workspaceDir, parsed.flags.from),
@@ -930,17 +1047,27 @@ export async function runCli(argv: string[]): Promise<number> {
       const workspaceDir = parsed.positionals[0];
       if (!workspaceDir) {
         throw new Error(
-          "Usage: veh render <workspace> [--from <id>] [--label <name>] [--no-commit] [--out <file>] [--no-normalize]",
+          "Usage: shilp render <workspace> [--from <id>] [--label <name>] [--no-commit] [--out <file>] [--no-normalize]",
         );
       }
       const resolvedOut = parsed.flags.out
         ? path.resolve(parsed.flags.out)
         : undefined;
+      const renderQuality =
+        parsed.flags.quality === undefined
+          ? undefined
+          : parsed.flags.quality === "working" || parsed.flags.quality === "source"
+            ? parsed.flags.quality
+            : (() => {
+                throw new Error(
+                  `Invalid --quality value \`${parsed.flags.quality}\`. Expected working or source.`,
+                );
+              })();
       const result = await renderRoughCut({
         workspaceDir,
         outputPath: resolvedOut,
         allowedOutputPaths: resolvedOut ? [resolvedOut] : undefined,
-        quality: parsed.flags.quality,
+        quality: renderQuality,
         baseVersionId: parsed.flags.from,
         commit: parsed.flags.noCommit ? false : true,
         label: parsed.flags.label,
@@ -977,7 +1104,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const target = parsed.positionals[0];
       if (!target) {
         throw new Error(
-          "Usage: veh faces <video-or-workspace> [--workspace <dir>] [--from <id>] [--fps <n>] [--force] [--json]",
+          "Usage: shilp faces <video-or-workspace> [--workspace <dir>] [--from <id>] [--fps <n>] [--force] [--json]",
         );
       }
       const { videoPath, workspaceDir } = splitVideoOrWorkspace(
@@ -1035,7 +1162,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const target = parsed.positionals[0];
       if (!target) {
         throw new Error(
-          "Usage: veh reframe <video-or-workspace> [--aspect source|<w:h>] [--mode auto|static|smooth_follow] [--zoom <factor>] [--out <file>]",
+          "Usage: shilp reframe <video-or-workspace> [--aspect source|<w:h>] [--mode auto|static|smooth_follow] [--zoom <factor>] [--out <file>]",
         );
       }
       const { videoPath, workspaceDir } = splitVideoOrWorkspace(
@@ -1119,7 +1246,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const target = parsed.positionals[0];
       if (!target) {
         throw new Error(
-          "Usage: veh contact-sheet <video-or-workspace> [--from <id>] [--cols <n>] [--rows <n>] [--safe-zones] [--overlays] [--out <file>]",
+          "Usage: shilp contact-sheet <video-or-workspace> [--from <id>] [--cols <n>] [--rows <n>] [--safe-zones] [--overlays] [--out <file>]",
         );
       }
       const { videoPath, workspaceDir } = splitVideoOrWorkspace(
@@ -1169,7 +1296,7 @@ export async function runCli(argv: string[]): Promise<number> {
           const query = rest.join(" ").trim();
           if (!query) {
             throw new Error(
-              'Usage: veh broll search "<query>" [--workspace <dir>] [--aspect source|<w:h>] [--layout cutaway|card|split] [--provider auto|pixabay|pexels] [--kind video|image] [--limit <n>]',
+              'Usage: shilp broll search "<query>" [--workspace <dir>] [--aspect source|<w:h>] [--layout cutaway|card|split] [--provider auto|pixabay|pexels] [--kind video|image] [--limit <n>]',
             );
           }
           const result = await searchStockBroll({
@@ -1203,7 +1330,7 @@ export async function runCli(argv: string[]): Promise<number> {
           const ws = parsed.flags.workspace;
           if (!url || !ws) {
             throw new Error(
-              "Usage: veh broll download <url> --workspace <dir> [--name <filename>]",
+              "Usage: shilp broll download <url> --workspace <dir> [--name <filename>]",
             );
           }
           const result = await downloadStockBroll({
@@ -1225,7 +1352,7 @@ export async function runCli(argv: string[]): Promise<number> {
           const ws = parsed.flags.workspace;
           if (!url || !ws) {
             throw new Error(
-              "Usage: veh broll capture-web <url> --workspace <dir> [--mode video|image] [--duration <sec>] [--scroll-px <px> | --actions <json>]",
+              "Usage: shilp broll capture-web <url> --workspace <dir> [--mode video|image] [--duration <sec>] [--scroll-px <px> | --actions <json>]",
             );
           }
           const result = await captureWebBroll({
@@ -1255,7 +1382,7 @@ export async function runCli(argv: string[]): Promise<number> {
           const ws = parsed.flags.workspace;
           if (!inputFile || !ws) {
             throw new Error(
-              "Usage: veh broll render-html <file> --workspace <dir> [--mode image|video] [--name <filename>]",
+              "Usage: shilp broll render-html <file> --workspace <dir> [--mode image|video] [--name <filename>]",
             );
           }
           const mode = parsed.flags.captureMode ?? "image";
@@ -1284,7 +1411,7 @@ export async function runCli(argv: string[]): Promise<number> {
         case "plan": {
           const ws = rest[0] ?? parsed.flags.workspace;
           if (!ws) {
-            throw new Error("Usage: veh broll plan <workspace> [--json]");
+            throw new Error("Usage: shilp broll plan <workspace> [--json]");
           }
           const plan = await getBrollPlan(ws);
           if (parsed.flags.json) {
@@ -1307,7 +1434,7 @@ export async function runCli(argv: string[]): Promise<number> {
           const ws = rest[0] ?? parsed.flags.workspace;
           if (!ws) {
             throw new Error(
-              "Usage: veh broll render <workspace> [--from <id>] [--input <video>] [--label <name>] [--no-commit] [--out <file>]",
+              "Usage: shilp broll render <workspace> [--from <id>] [--input <video>] [--label <name>] [--no-commit] [--out <file>]",
             );
           }
           const resolvedOut = parsed.flags.out
@@ -1362,7 +1489,7 @@ export async function runCli(argv: string[]): Promise<number> {
         case "init": {
           if (!ws) {
             throw new Error(
-              "Usage: veh hf init <workspace> [--name <name>] [--template overlay|pip|blank] [--from <id>] [--force] [--json]",
+              "Usage: shilp hf init <workspace> [--name <name>] [--template overlay|pip|blank] [--from <id>] [--force] [--json]",
             );
           }
           const result = await initHyperframesComposition({
@@ -1393,7 +1520,7 @@ export async function runCli(argv: string[]): Promise<number> {
         case "sync": {
           if (!ws) {
             throw new Error(
-              "Usage: veh hf sync <workspace> [--name <name>] [--from <id>] [--json]",
+              "Usage: shilp hf sync <workspace> [--name <name>] [--from <id>] [--json]",
             );
           }
           const result = await syncHyperframesContext({
@@ -1413,7 +1540,7 @@ export async function runCli(argv: string[]): Promise<number> {
         case "check": {
           if (!ws) {
             throw new Error(
-              "Usage: veh hf check <workspace> [--name <name>] [--mode overlay|composition] [--json]",
+              "Usage: shilp hf check <workspace> [--name <name>] [--mode overlay|composition] [--json]",
             );
           }
           const result = await checkHyperframesComposition({
@@ -1451,7 +1578,7 @@ export async function runCli(argv: string[]): Promise<number> {
         case "preview": {
           if (!ws) {
             throw new Error(
-              "Usage: veh hf preview <workspace> [--name <name>] [--port <n>]",
+              "Usage: shilp hf preview <workspace> [--name <name>] [--port <n>]",
             );
           }
           await previewHyperframesComposition({
@@ -1464,17 +1591,29 @@ export async function runCli(argv: string[]): Promise<number> {
         case "render": {
           if (!ws) {
             throw new Error(
-              'Usage: veh hf render <workspace> [--name <name>] [--mode overlay|composition] [--from <id>] [--label "<name>"] [--no-commit] [--out <file>] [--json]',
+              'Usage: shilp hf render <workspace> [--name <name>] [--mode overlay|composition] [--from <id>] [--label "<name>"] [--no-commit] [--out <file>] [--json]',
             );
           }
           const resolvedOut = parsed.flags.out
             ? path.resolve(parsed.flags.out)
             : undefined;
+          let hfQuality: "source" | "working" | undefined;
+          if (parsed.flags.quality !== undefined) {
+            if (
+              parsed.flags.quality !== "source" &&
+              parsed.flags.quality !== "working"
+            ) {
+              throw new Error(
+                `Invalid --quality "${parsed.flags.quality}" for hf render. Expected "source" or "working".`,
+              );
+            }
+            hfQuality = parsed.flags.quality;
+          }
           const result = await renderHyperframesComposition({
             workspaceDir: ws,
             name: parsed.flags.name,
             mode: parsed.flags.hfMode,
-            quality: parsed.flags.quality,
+            quality: hfQuality,
             baseVersionId: parsed.flags.from,
             outputPath: resolvedOut,
             allowedOutputPaths: resolvedOut ? [resolvedOut] : undefined,
@@ -1517,7 +1656,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const workspaceDir = parsed.positionals[0];
       const versionId = parsed.positionals[1];
       if (!workspaceDir || !versionId) {
-        throw new Error("Usage: veh checkout <workspace> <id> [--json]");
+        throw new Error("Usage: shilp checkout <workspace> <id> [--json]");
       }
       const res = await checkoutVersion(workspaceDir, versionId);
       if (parsed.flags.json) {
@@ -1539,7 +1678,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const first = parsed.positionals[0];
       if (!first) {
         throw new Error(
-          'Usage: veh versions <workspace> | veh versions show|checkout|label|delete <workspace> <id> [...] [--json]',
+          'Usage: shilp versions <workspace> | shilp versions show|checkout|label|delete <workspace> <id> [...] [--json]',
         );
       }
 
@@ -1547,7 +1686,7 @@ export async function runCli(argv: string[]): Promise<number> {
         const ws = parsed.positionals[1];
         const id = parsed.positionals[2];
         if (!ws || !id) {
-          throw new Error("Usage: veh versions show <workspace> <id> [--json]");
+          throw new Error("Usage: shilp versions show <workspace> <id> [--json]");
         }
         const details = await getVersionDetails(ws, id);
         if (parsed.flags.json) {
@@ -1578,7 +1717,7 @@ export async function runCli(argv: string[]): Promise<number> {
         const id = parsed.positionals[2];
         if (!ws || !id) {
           throw new Error(
-            "Usage: veh versions checkout <workspace> <id> [--json]",
+            "Usage: shilp versions checkout <workspace> <id> [--json]",
           );
         }
         const res = await checkoutVersion(ws, id);
@@ -1603,7 +1742,7 @@ export async function runCli(argv: string[]): Promise<number> {
         const labelText = parsed.positionals.slice(3).join(" ");
         if (!ws || !id || parsed.positionals.length < 4) {
           throw new Error(
-            'Usage: veh versions label <workspace> <id> "<label>" [--json]',
+            'Usage: shilp versions label <workspace> <id> "<label>" [--json]',
           );
         }
         const res = await labelVersion(ws, id, labelText);
@@ -1623,7 +1762,7 @@ export async function runCli(argv: string[]): Promise<number> {
         const ws = parsed.positionals[1];
         const id = parsed.positionals[2];
         if (!ws || !id) {
-          throw new Error("Usage: veh versions delete <workspace> <id> [--json]");
+          throw new Error("Usage: shilp versions delete <workspace> <id> [--json]");
         }
         const res = await deleteVersion(ws, id);
         if (parsed.flags.json) {
@@ -1645,7 +1784,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
       const ws = first === "list" ? parsed.positionals[1] : first;
       if (!ws) {
-        throw new Error("Usage: veh versions <workspace> [--json]");
+        throw new Error("Usage: shilp versions <workspace> [--json]");
       }
       const { workspaceDir, tree } = await ensureVersionTree(ws);
       const payload = {
@@ -1668,7 +1807,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const prompt = parsed.positionals.slice(1).join(" ").trim();
       if (!target || !prompt) {
         throw new Error(
-          'Usage: veh edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent <name|acp:cmd>]',
+          'Usage: shilp edit <video-or-workspace> "<prompt>" [--from <id>] [--label <name>] [--no-commit] [--agent <name|acp:cmd>]',
         );
       }
 

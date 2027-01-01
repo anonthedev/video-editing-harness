@@ -36,7 +36,7 @@ describe("fail-fast error handling", () => {
   });
 
   it("fails fast with HTTP status when Deepgram returns an error", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-dg-err-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-dg-err-"));
     tempDirs.push(dir);
     const dummyAudio = path.join(dir, "sample.flac");
     await writeFile(dummyAudio, Buffer.from("fake-flac"));
@@ -51,7 +51,7 @@ describe("fail-fast error handling", () => {
   });
 
   it("fails fast when input video has no audio stream", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-noaudio-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-noaudio-"));
     tempDirs.push(dir);
     const silentMp4 = path.join(dir, "silent.mp4");
 

@@ -1,12 +1,12 @@
 {
-  "name": "@veh/mcp-server",
+  "name": "@shilp/mcp-server",
   "version": "0.0.1",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "veh-mcp": "./dist/bin.js"
+    "shilp-mcp": "./dist/bin.js"
   },
   "exports": {
     ".": {
@@ -20,8 +20,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.11.4",
-    "@veh/core": "workspace:*",
-    "@veh/media": "workspace:*",
+    "@shilp/core": "workspace:*",
+    "@shilp/media": "workspace:*",
     "zod": "^3.24.2"
   }
 }

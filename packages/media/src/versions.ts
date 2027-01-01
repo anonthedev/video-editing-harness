@@ -55,7 +55,7 @@ import {
   type VersionNode,
   type VersionStateFile,
   type VersionTreeDocument,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   computeSafeFfmpegThreads,
   probeVideoMetadata,
@@ -65,7 +65,7 @@ import {
 const DURATION_ALIGNMENT_TOLERANCE_MS = 100;
 
 export function workspaceNotInitializedError(workspaceDir: string): string {
-  return `Workspace is not initialized (\`project.json\` not found in \`${path.resolve(workspaceDir)}\`). Run \`veh analyze\` or \`veh edit\` first.`;
+  return `Workspace is not initialized (\`project.json\` not found in \`${path.resolve(workspaceDir)}\`). Run \`shilp analyze\` or \`shilp edit\` first.`;
 }
 
 export function isPathInsideCache(

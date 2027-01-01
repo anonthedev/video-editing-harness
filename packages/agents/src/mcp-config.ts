@@ -59,5 +59,5 @@ export function buildStandardMcpConfigJson(
   const serverEntry = includeTypeStdio
     ? { type: "stdio", command, args }
     : { command, args };
-  return `${JSON.stringify({ mcpServers: { veh: serverEntry } }, null, 2)}\n`;
+  return `${JSON.stringify({ mcpServers: { shilp: serverEntry } }, null, 2)}\n`;
 }

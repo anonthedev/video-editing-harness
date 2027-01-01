@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ensureWorkspaceLayout, workspacePaths } from "@veh/core";
+import { ensureWorkspaceLayout, workspacePaths } from "@shilp/core";
 import {
   buildStandardMcpConfigJson,
   withScopedWorkspaceFile,

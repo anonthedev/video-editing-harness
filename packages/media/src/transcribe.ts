@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { RawAsrWord } from "@veh/core";
+import type { RawAsrWord } from "@shilp/core";
 import { resolveDeepgramApiKey } from "./env.js";
 
 export interface TranscriptionResult {

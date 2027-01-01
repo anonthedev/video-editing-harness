@@ -4,11 +4,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentAdapter, RunEditInput, RunEditResult } from "@veh/agents";
-import { workspacePaths } from "@veh/core";
+import type { AgentAdapter, RunEditInput, RunEditResult } from "@shilp/agents";
+import { workspacePaths } from "@shilp/core";
 import {
-  createVehStudioApp,
-  startVehStudioServer,
+  createShilpStudioApp,
+  startShilpStudioServer,
   StudioDatabase,
   type StudioWorkspaceState,
 } from "../src/index.js";
@@ -61,7 +61,7 @@ function generateSyntheticMp4(outPath: string, durationSec = 2): void {
 
 describe("Studio SQLite persistence, folder-first init, uploads, multi-turn resume, audio & B-roll", () => {
   it("persists threads, messages, traces, and media search index in SQLite and recovers crashed runs", async () => {
-    const tmp = await makeTempDir("veh-db-");
+    const tmp = await makeTempDir("shilp-db-");
     const dbPath = path.join(tmp, "studio.db");
 
     const db1 = new StudioDatabase(dbPath);
@@ -89,7 +89,7 @@ describe("Studio SQLite persistence, folder-first init, uploads, multi-turn resu
     db1.appendTrace("m2", {
       timestamp: "2026-12-30T10:00:02.000Z",
       kind: "tool_start",
-      summary: "tool -> veh.get_transcript({})",
+      summary: "tool -> shilp.get_transcript({})",
     });
     db1.syncMediaIndex([
       {
@@ -127,7 +127,7 @@ describe("Studio SQLite persistence, folder-first init, uploads, multi-turn resu
   });
 
   it("launches Studio on a brand-new folder, uploads videos, runs multi-turn session resume, audio enhance, and assembly", async () => {
-    const tmp = await makeTempDir("veh-studio-pillars-");
+    const tmp = await makeTempDir("shilp-studio-pillars-");
     const newFolder = path.join(tmp, "fresh-launch-video");
     const clip1Path = path.join(tmp, "intro.mp4");
     const clip2Path = path.join(tmp, "body.mp4");
@@ -164,7 +164,7 @@ describe("Studio SQLite persistence, folder-first init, uploads, multi-turn resu
     };
 
     // 1. Start Studio directly on a non-existent folder name (folder-first init!)
-    const running = await startVehStudioServer({
+    const running = await startShilpStudioServer({
       targetPath: newFolder,
       port: 0,
       openBrowser: false,
@@ -318,16 +318,60 @@ describe("Studio SQLite persistence, folder-first init, uploads, multi-turn resu
         "Clean up this video",
       );
 
-      // 7. Create & delete additional chat thread
+      // 7. Create & delete additional chat thread while preserving active thread via X-Shilp-Thread-Id
       const newThrRes = await fetch(`${running.url}/api/chat/threads`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Shilp-Thread-Id": activeThreadId,
+        },
         body: JSON.stringify({ title: "Alt cut", agent: "codex" }),
       });
       expect(newThrRes.status).toBe(200);
       const newThrJson = (await newThrRes.json()) as {
         thread: { id: string };
+        state: StudioWorkspaceState;
       };
+      expect(newThrJson.state.activeThreadId).toBe(newThrJson.thread.id);
+      expect(newThrJson.state.chatMessages).toEqual([]);
+
+      // Workspace mutations keep the caller's selected older thread instead of jumping to threads[0]
+      const scanRes = await fetch(`${running.url}/api/sources/scan`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Shilp-Thread-Id": activeThreadId,
+        },
+        body: JSON.stringify({}),
+      });
+      expect(scanRes.status).toBe(200);
+      const scanJson = (await scanRes.json()) as { state: StudioWorkspaceState };
+      expect(scanJson.state.activeThreadId).toBe(activeThreadId);
+      expect(scanJson.state.chatMessages.length).toBeGreaterThan(0);
+
+      // Deleting a non-active thread keeps the caller on their active thread
+      const thirdThrRes = await fetch(`${running.url}/api/chat/threads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Scratch thread", agent: "codex" }),
+      });
+      expect(thirdThrRes.status).toBe(200);
+      const thirdThrJson = (await thirdThrRes.json()) as {
+        thread: { id: string };
+      };
+      const delNonActiveRes = await fetch(
+        `${running.url}/api/chat/threads/${encodeURIComponent(thirdThrJson.thread.id)}`,
+        {
+          method: "DELETE",
+          headers: { "X-Shilp-Thread-Id": activeThreadId },
+        },
+      );
+      expect(delNonActiveRes.status).toBe(200);
+      const delNonActiveJson = (await delNonActiveRes.json()) as {
+        state: StudioWorkspaceState;
+      };
+      expect(delNonActiveJson.state.activeThreadId).toBe(activeThreadId);
+
       const delRes = await fetch(
         `${running.url}/api/chat/threads/${encodeURIComponent(newThrJson.thread.id)}`,
         { method: "DELETE" },
@@ -338,7 +382,7 @@ describe("Studio SQLite persistence, folder-first init, uploads, multi-turn resu
     }
 
     // 8. Restart a brand-new Studio instance on the same folder -> SQLite history survives!
-    const reopened = createVehStudioApp({
+    const reopened = createShilpStudioApp({
       workspaceDir: newFolder,
       port: 4173,
       watchFiles: false,

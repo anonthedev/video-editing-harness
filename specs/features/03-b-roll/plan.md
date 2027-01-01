@@ -1,6 +1,6 @@
 # Plan
 
-Extend the existing TypeScript pnpm monorepo from features 01 and 02 with stock B-roll search/download (Pixabay and Pexels), Playwright headless Chromium webpage video/image capture and offline SVG/HTML asset rendering, a declarative `broll.json` timeline model, and a single-pass multi-clip FFmpeg B-roll compositor. Reuse existing workspace layout helpers (`packages/core/src/workspace.ts`), `.env` loader (`packages/media/src/env.ts`), FFmpeg guardrails (`packages/media/src/ffmpeg-tools.ts`), MCP server (`packages/mcp-server`), agent adapters (`packages/agents`), and `veh` CLI (`apps/cli`). Do not alter `edl.json`, rough-cut rendering, `faces.json`, or `reframe_video`.
+Extend the existing TypeScript pnpm monorepo from features 01 and 02 with stock B-roll search/download (Pixabay and Pexels), Playwright headless Chromium webpage video/image capture and offline SVG/HTML asset rendering, a declarative `broll.json` timeline model, and a single-pass multi-clip FFmpeg B-roll compositor. Reuse existing workspace layout helpers (`packages/core/src/workspace.ts`), `.env` loader (`packages/media/src/env.ts`), FFmpeg guardrails (`packages/media/src/ffmpeg-tools.ts`), MCP server (`packages/mcp-server`), agent adapters (`packages/agents`), and `shilp` CLI (`apps/cli`). Do not alter `edl.json`, rough-cut rendering, `faces.json`, or `reframe_video`.
 
 ## Core B-roll schema, ops, and FFmpeg graph builder (`packages/core`)
 
@@ -48,7 +48,7 @@ Extend the existing TypeScript pnpm monorepo from features 01 and 02 with stock 
 - `packages/mcp-server/src/server.ts`: Register `search_stock_broll`, `download_stock_broll`, `capture_web_broll` (returning inline `image/png` in `image` mode), `render_html_asset` (returning inline `image/png` in `image` mode), `get_broll_plan`, `apply_broll_ops`, and `render_broll` (with optional injectable `stockClient` / `playwrightRenderer` dependencies for deterministic unit tests).
 - `packages/agents/src/codex.ts` and `packages/agents/src/claude.ts`: Approve all seven new B-roll MCP tools.
 - `packages/agents/src/types.ts`: Update `buildAgentEditPrompt()` with concise guidance on sourcing B-roll (stock, web recordings, SVG/HTML visuals), editing `broll.json` via `apply_broll_ops`, rendering via `render_broll`, and inspecting results via `render_contact_sheet`.
-- `apps/cli/src/index.ts`: Add `veh broll` subcommand routing (`search`, `download`, `capture-web`, `render-html`, `plan`, `render`).
+- `apps/cli/src/index.ts`: Add `shilp broll` subcommand routing (`search`, `download`, `capture-web`, `render-html`, `plan`, `render`).
 
 ## Tests
 
@@ -60,4 +60,4 @@ Extend the existing TypeScript pnpm monorepo from features 01 and 02 with stock 
 - Composites multiple B-roll placements (a video cutaway + an SVG/PNG card with Ken Burns + a split-screen clip) onto a synthetic MP4 in a single `renderBroll()` pass, producing a playable MP4 with exact duration, preserved main audio, and source-file overwrite protection.
 - Registers and invokes all seven B-roll MCP tools (`search_stock_broll`, `download_stock_broll`, `capture_web_broll`, `render_html_asset`, `get_broll_plan`, `apply_broll_ops`, `render_broll`) over MCP (including inline `image/png` preview from `render_html_asset`) and verifies `codex` and `claude` adapters approve them.
 
-Local machine proofs (not unit tests): running live `veh broll search` + `download` with `PIXABAY_API_KEY`, `veh broll capture-web` on a real HTTPS webpage to record a scrolling MP4, `veh broll render-html` on a custom SVG card, and `veh broll render` + `veh contact-sheet` on `input.mp4`, then visually inspecting the contact sheet and playing `output/broll.mp4` for clean transitions, readable card framing, and uninterrupted speaker audio.
+Local machine proofs (not unit tests): running live `shilp broll search` + `download` with `PIXABAY_API_KEY`, `shilp broll capture-web` on a real HTTPS webpage to record a scrolling MP4, `shilp broll render-html` on a custom SVG card, and `shilp broll render` + `shilp contact-sheet` on `input.mp4`, then visually inspecting the contact sheet and playing `output/broll.mp4` for clean transitions, readable card framing, and uninterrupted speaker audio.

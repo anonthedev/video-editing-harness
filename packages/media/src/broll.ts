@@ -16,13 +16,14 @@ import {
   type BrollDocument,
   type BrollOp,
   type ProbedBrollPlacementInput,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   assertFfmpegAvailable,
   computeSafeFfmpegThreads,
   probeVideoMetadata,
   runProcess,
 } from "./ffmpeg.js";
+import { runFfmpegEncodeWithFallback } from "./hwaccel.js";
 import { assertSafeWorkspaceOutputPath } from "./ffmpeg-tools.js";
 import { matchesStockFrame, stockTargetRatio, visibleFraction } from "./stock-fit.js";
 import { probeAssetFile } from "./stock.js";
@@ -263,24 +264,17 @@ export async function renderBroll(
   }
 
   const safeThreads = computeSafeFfmpegThreads();
-  ffmpegArgs.push(
-    "-c:v",
-    "libx264",
-    "-threads",
-    String(safeThreads),
-    "-preset",
-    "fast",
-    "-crf",
-    "18",
-    "-pix_fmt",
-    "yuv420p",
-    "-movflags",
-    "+faststart",
-    targetOutput,
-  );
-
   try {
-    await runProcess("ffmpeg", ffmpegArgs);
+    await runFfmpegEncodeWithFallback({
+      threads: safeThreads,
+      buildArgs: (encSpec) => [
+        ...ffmpegArgs,
+        ...encSpec.videoArgs,
+        "-movflags",
+        "+faststart",
+        targetOutput,
+      ],
+    });
   } catch (err) {
     if (willCommit) {
       await rm(targetOutput, { force: true }).catch(() => {});

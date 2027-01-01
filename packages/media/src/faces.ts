@@ -37,13 +37,14 @@ import {
   type RawFaceDetection,
   type RawFaceFrame,
   type ReframeDocument,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   assertFfmpegAvailable,
   computeSafeFfmpegThreads,
   probeVideoMetadata,
   runProcess,
 } from "./ffmpeg.js";
+import { runFfmpegEncodeWithFallback } from "./hwaccel.js";
 import { assertSafeWorkspaceOutputPath } from "./ffmpeg-tools.js";
 import {
   commitRenderedVersion,
@@ -678,24 +679,17 @@ export async function reframeVideo(
   }
 
   const safeThreads = computeSafeFfmpegThreads();
-  ffmpegArgs.push(
-    "-c:v",
-    "libx264",
-    "-threads",
-    String(safeThreads),
-    "-preset",
-    "fast",
-    "-crf",
-    "18",
-    "-pix_fmt",
-    "yuv420p",
-    "-movflags",
-    "+faststart",
-    targetOutput,
-  );
-
   try {
-    await runProcess("ffmpeg", ffmpegArgs);
+    await runFfmpegEncodeWithFallback({
+      threads: safeThreads,
+      buildArgs: (encSpec) => [
+        ...ffmpegArgs,
+        ...encSpec.videoArgs,
+        "-movflags",
+        "+faststart",
+        targetOutput,
+      ],
+    });
   } catch (err) {
     if (willCommit) {
       await rm(targetOutput, { force: true }).catch(() => {});

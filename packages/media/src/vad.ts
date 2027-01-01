@@ -5,7 +5,7 @@ import {
   buildVadTimeline,
   DEFAULT_VAD_FRAME_MS,
   type VadTimeline,
-} from "@veh/core";
+} from "@shilp/core";
 
 export interface VadAnalyzer {
   analyze(pcmBuffer: Buffer | Int16Array, sampleRate: number): Promise<VadTimeline>;

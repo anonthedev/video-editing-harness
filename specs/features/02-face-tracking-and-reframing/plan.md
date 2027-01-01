@@ -1,6 +1,6 @@
 # Plan
 
-Extend the existing TypeScript pnpm monorepo from feature 01 with local CPU face tracking, deterministic camera/crop path planning, FFmpeg dynamic reframing, and contact-sheet visual verification. Reuse the existing `onnxruntime-node` runtime, workspace layout helpers (`packages/core/src/workspace.ts`), FFmpeg guardrails (`packages/media/src/ffmpeg-tools.ts`), MCP server (`packages/mcp-server`), agent adapters (`packages/agents`), and `veh` CLI (`apps/cli`). Do not alter `veh analyze`, `edl.json`, rough-cut rendering, or `run_ffmpeg` guardrails.
+Extend the existing TypeScript pnpm monorepo from feature 01 with local CPU face tracking, deterministic camera/crop path planning, FFmpeg dynamic reframing, and contact-sheet visual verification. Reuse the existing `onnxruntime-node` runtime, workspace layout helpers (`packages/core/src/workspace.ts`), FFmpeg guardrails (`packages/media/src/ffmpeg-tools.ts`), MCP server (`packages/mcp-server`), agent adapters (`packages/agents`), and `shilp` CLI (`apps/cli`). Do not alter `shilp analyze`, `edl.json`, rough-cut rendering, or `run_ffmpeg` guardrails.
 
 ## Core schemas, tracker, and crop planner (`packages/core`)
 
@@ -38,10 +38,10 @@ Extend the existing TypeScript pnpm monorepo from feature 01 with local CPU face
 
 ## MCP server, agent adapters, and CLI (`packages/mcp-server`, `packages/agents`, `apps/cli`)
 
-- `packages/mcp-server/src/server.ts`: Register `track_faces`, `reframe_video`, and `render_contact_sheet` with Zod schemas and structured JSON responses (respecting `allowedOutputPaths` when invoked via `veh edit --out`).
+- `packages/mcp-server/src/server.ts`: Register `track_faces`, `reframe_video`, and `render_contact_sheet` with Zod schemas and structured JSON responses (respecting `allowedOutputPaths` when invoked via `shilp edit --out`).
 - `packages/agents/src/codex.ts` and `packages/agents/src/claude.ts`: Add `track_faces`, `reframe_video`, and `render_contact_sheet` to auto-approved / `--allowedTools` lists.
 - `packages/agents/src/types.ts`: Update `buildAgentEditPrompt()` with concise guidance on using `track_faces`, `reframe_video`, and `render_contact_sheet` for cropping, reframing, and visual framing checks.
-- `apps/cli/src/index.ts`: Add `veh faces`, `veh reframe`, and `veh contact-sheet` subcommands with `--workspace`, `--fps`, `--force`, `--aspect`, `--mode`, `--zoom`, `--eye-line`, `--track`, `--width`, `--height`, `--cols`, `--rows`, `--safe-zones`, `--overlays`, `--out`, and `--json`, and update `veh edit` to initialize `project.json` lazily via `ensureProjectWorkspace()` so agents invoke `analyze_video` or `track_faces` only when needed.
+- `apps/cli/src/index.ts`: Add `shilp faces`, `shilp reframe`, and `shilp contact-sheet` subcommands with `--workspace`, `--fps`, `--force`, `--aspect`, `--mode`, `--zoom`, `--eye-line`, `--track`, `--width`, `--height`, `--cols`, `--rows`, `--safe-zones`, `--overlays`, `--out`, and `--json`, and update `shilp edit` to initialize `project.json` lazily via `ensureProjectWorkspace()` so agents invoke `analyze_video` or `track_faces` only when needed.
 
 ## Tests
 
@@ -55,4 +55,4 @@ Extend the existing TypeScript pnpm monorepo from feature 01 with local CPU face
 - Renders a contact-sheet PNG via `renderContactSheet()` with face-box, crop-window, and `9:16` safe-zone overlays.
 - Registers and invokes `track_faces`, `reframe_video`, and `render_contact_sheet` over the MCP server and verifies `codex` and `claude` adapters approve all three tools.
 
-Local machine proofs (not unit tests): running `veh faces`, `veh reframe`, and `veh contact-sheet --overlays --safe-zones` on a real talking-head `.mp4` (and a landscape `16:9` talking-head clip) and visually inspecting both the contact sheet PNG and rendered `output/reframed.mp4` for accurate eye-line placement, smooth tracking without jitter, and clean `9:16` safe-zone clearances.
+Local machine proofs (not unit tests): running `shilp faces`, `shilp reframe`, and `shilp contact-sheet --overlays --safe-zones` on a real talking-head `.mp4` (and a landscape `16:9` talking-head clip) and visually inspecting both the contact sheet PNG and rendered `output/reframed.mp4` for accurate eye-line placement, smooth tracking without jitter, and clean `9:16` safe-zone clearances.

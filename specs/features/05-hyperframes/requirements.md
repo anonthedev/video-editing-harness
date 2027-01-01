@@ -6,11 +6,11 @@ Integrates HyperFrames into the workspace as an additive HTML/CSS/GSAP motion-gr
 
 | Command | Behavior |
 | --- | --- |
-| `veh hf init <workspace> [--name <name>] [--template overlay\|pip\|blank] [--from <id>] [--width <px>] [--height <px>] [--duration <sec>] [--fps <n>] [--force] [--json]` | Scaffolds a HyperFrames composition inside `<workspace>/compositions/<name>/` with `index.html`, `context.json` (projected word timings, active video metadata, face anchor, and workspace asset list), and local `./media/` hard-linked mirrors without creating a version node. |
-| `veh hf sync <workspace> [--name <name>] [--from <id>] [--json]` | Regenerates `<workspace>/compositions/<name>/context.json` and `./media/` hard-linked mirrors from the active version (or `--from <id>`) without overwriting `index.html`. |
-| `veh hf check <workspace> [--name <name>] [--json]` | Runs HyperFrames structural `lint` and headless-browser `check` against `<workspace>/compositions/<name>/` and prints any errors or warnings without rendering or committing a version. |
-| `veh hf preview <workspace> [--name <name>] [--port <n>]` | Launches the local HyperFrames live browser preview server for `<workspace>/compositions/<name>/` without rendering or committing a version. |
-| `veh hf render <workspace> [--name <name>] [--mode overlay\|composition] [--from <id>] [--label "<name>"] [--no-commit] [--preserve-audio\|--composition-audio] [--skip-check] [--out <file>] [--json]` | Validates the composition via `hyperframes check` (unless `--skip-check`), renders a transparent overlay composited onto the base video (`overlay`) or full HyperFrames MP4 (`composition`), and commits a new `hyperframes` version node with a composition snapshot unless `--no-commit` is passed. |
+| `shilp hf init <workspace> [--name <name>] [--template overlay\|pip\|blank] [--from <id>] [--width <px>] [--height <px>] [--duration <sec>] [--fps <n>] [--force] [--json]` | Scaffolds a HyperFrames composition inside `<workspace>/compositions/<name>/` with `index.html`, `context.json` (projected word timings, active video metadata, face anchor, and workspace asset list), and local `./media/` hard-linked mirrors without creating a version node. |
+| `shilp hf sync <workspace> [--name <name>] [--from <id>] [--json]` | Regenerates `<workspace>/compositions/<name>/context.json` and `./media/` hard-linked mirrors from the active version (or `--from <id>`) without overwriting `index.html`. |
+| `shilp hf check <workspace> [--name <name>] [--json]` | Runs HyperFrames structural `lint` and headless-browser `check` against `<workspace>/compositions/<name>/` and prints any errors or warnings without rendering or committing a version. |
+| `shilp hf preview <workspace> [--name <name>] [--port <n>]` | Launches the local HyperFrames live browser preview server for `<workspace>/compositions/<name>/` without rendering or committing a version. |
+| `shilp hf render <workspace> [--name <name>] [--mode overlay\|composition] [--from <id>] [--label "<name>"] [--no-commit] [--preserve-audio\|--composition-audio] [--skip-check] [--out <file>] [--json]` | Validates the composition via `hyperframes check` (unless `--skip-check`), renders a transparent overlay composited onto the base video (`overlay`) or full HyperFrames MP4 (`composition`), and commits a new `hyperframes` version node with a composition snapshot unless `--no-commit` is passed. |
 
 ## Defaults and workspace layout
 
@@ -29,31 +29,31 @@ Integrates HyperFrames into the workspace as an additive HTML/CSS/GSAP motion-gr
 | Pre-render validation gate | Runs `hyperframes lint` and `hyperframes check` before encoding unless `--skip-check` / `skipCheck: true` is passed |
 | Committed version kind | `hyperframes` in `versions.json` |
 | Committed composition snapshot | `<workspace>/versions/<id>/composition/` (copies composition source files including `index.html`, CSS/JS, and `context.json`, excluding `media/` and render caches) |
-| Default commit behavior | `veh hf render` / `render_hyperframes` commits a new version unless `--no-commit` / `commit: false` is passed or `outputPath` targets `.cache/`; `init`, `sync`, `write`, `check`, and `preview` never commit versions |
+| Default commit behavior | `shilp hf render` / `render_hyperframes` commits a new version unless `--no-commit` / `commit: false` is passed or `outputPath` targets `.cache/`; `init`, `sync`, `write`, `check`, and `preview` never commit versions |
 | Minimum Node.js runtime | `>=22.19.0` (required by `hyperframes`) |
 
 ## Composition authoring, timings, and dynamic layouts
 
 | Condition | Result |
 | --- | --- |
-| `veh hf init` or `init_hyperframes_composition` runs on a workspace with `transcript.json` | Populates `context.json` with the active base version's projected word and gap timestamps from feature 04 without re-running ASR. |
+| `shilp hf init` or `init_hyperframes_composition` runs on a workspace with `transcript.json` | Populates `context.json` with the active base version's projected word and gap timestamps from feature 04 without re-running ASR. |
 | Workspace has cached `faces.json` with a detected `primaryTrackId` | Populates `context.json` `face` with `trackId`, `medianCenterX`, `medianCenterY`, and `eyeLineRatio` so circular face-bubble PiP centers cleanly on the speaker's face. |
 | Workspace has no `transcript.json` or no `faces.json` | Still initializes `context.json` cleanly with `words: []`, `gaps: []`, and `face: null` so standalone animated intros, outros, and motion scenes work offline without ASR or face tracking. |
 | Agent reads or writes composition files via `read_hyperframes_file` / `write_hyperframes_file` | Allows UTF-8 text reads and writes strictly inside `<workspace>/compositions/<name>/` (blocking `..`, absolute paths, symlink escapes, and writes inside `media/`). |
-| `veh hf init` targets an existing composition directory without `--force` | Fails immediately with **Composition `<name>` already exists. Pass --force to overwrite.** |
+| `shilp hf init` targets an existing composition directory without `--force` | Fails immediately with **Composition `<name>` already exists. Pass --force to overwrite.** |
 | Composition uses `pip` template or custom circular face-bubble HTML/CSS/GSAP | Embeds `./media/base.mp4` inside a circular masked `<video>` container positioned via CSS and animated smoothly across corners with GSAP on top of full-screen `./media/assets/...` web/app clips so active UI controls stay uncovered. |
 
 ## Validation, rendering, and versioning (`04` integration)
 
 | Condition | Result |
 | --- | --- |
-| `veh hf check` or `check_hyperframes` finds lint or runtime/layout/contrast errors | Reports structured diagnostics and returns failure before any full render runs. |
-| `veh hf render` runs in `overlay` mode (default) | Runs `hyperframes check`, renders a transparent ProRes 4444 MOV intermediate at the base video's resolution and fps inside `.cache/`, composites it over the base version's MP4 in a single FFmpeg pass with `-c:a copy`, removes the intermediate MOV, and commits `versions/vN/output.mp4` + `versions/vN/composition/`. |
-| `veh hf render` runs in `composition` mode | Runs `hyperframes check`, renders the full HyperFrames composition to MP4, muxes the base version's audio with `-c:a copy` when `preserveBaseAudio` is enabled and duration matches within `100` ms, and commits `versions/vN/output.mp4` + `versions/vN/composition/`. |
+| `shilp hf check` or `check_hyperframes` finds lint or runtime/layout/contrast errors | Reports structured diagnostics and returns failure before any full render runs. |
+| `shilp hf render` runs in `overlay` mode (default) | Runs `hyperframes check`, renders a transparent ProRes 4444 MOV intermediate at the base video's resolution and fps inside `.cache/`, composites it over the base version's MP4 in a single FFmpeg pass with `-c:a copy`, removes the intermediate MOV, and commits `versions/vN/output.mp4` + `versions/vN/composition/`. |
+| `shilp hf render` runs in `composition` mode | Runs `hyperframes check`, renders the full HyperFrames composition to MP4, muxes the base version's audio with `-c:a copy` when `preserveBaseAudio` is enabled and duration matches within `100` ms, and commits `versions/vN/output.mp4` + `versions/vN/composition/`. |
 | Rendered `hyperframes` version duration stays within `100` ms of a `transcriptAligned: true` base version | Inherits `segments.json` from the base version and preserves `transcriptAligned: true`. |
 | Rendered `hyperframes` version duration differs by more than `100` ms (for example, adding a 2-second intro hook or rendering a standalone clip) | Marks `transcriptAligned: false` on the committed node. |
-| `veh checkout <workspace> <id>` checks out a `hyperframes` version | Moves `headId`, updates `output/current.mp4` symlink, restores `versions/<id>/composition/` into `<workspace>/compositions/<compositionName>/`, and re-syncs `./media/` hard-linked mirrors to the parent base video and workspace `assets/`. |
-| `veh hf render` fails during `check` or encoding | Leaves `versions.json`, `headId`, `output/current.mp4`, and all committed versions untouched and removes any partial staging files. |
+| `shilp checkout <workspace> <id>` checks out a `hyperframes` version | Moves `headId`, updates `output/current.mp4` symlink, restores `versions/<id>/composition/` into `<workspace>/compositions/<compositionName>/`, and re-syncs `./media/` hard-linked mirrors to the parent base video and workspace `assets/`. |
+| `shilp hf render` fails during `check` or encoding | Leaves `versions.json`, `headId`, `output/current.mp4`, and all committed versions untouched and removes any partial staging files. |
 
 ## MCP tools
 

@@ -13,7 +13,7 @@ import {
   versionPaths,
   workspacePaths,
   writeEdl,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   analyzeVideo,
   assertHyperframesNodeVersion,
@@ -166,9 +166,9 @@ describe("HyperFrames runner, guardrails, compositing, and version snapshots", (
     expect(() => assertHyperframesNodeVersion("22.19.0")).not.toThrow();
     expect(() => assertHyperframesNodeVersion("24.4.1")).not.toThrow();
 
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-hf-bounds-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-hf-bounds-"));
     tempDirs.push(dir);
-    const ws = path.join(dir, "clip.veh");
+    const ws = path.join(dir, "clip.shilp");
 
     await expect(
       assertSafeCompositionFilePath(ws, "main", "../escape.html"),
@@ -192,7 +192,7 @@ describe("HyperFrames runner, guardrails, compositing, and version snapshots", (
   });
 
   it("scaffolds and syncs against a rough-cut version with projected timings and creates zero versions on non-render commands", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-hf-init-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-hf-init-"));
     tempDirs.push(dir);
     const inputMp4 = path.join(dir, "clip.mp4");
     await createSampleMp4(inputMp4, 3, "320x240");
@@ -269,7 +269,7 @@ describe("HyperFrames runner, guardrails, compositing, and version snapshots", (
   }, 30000);
 
   it("gates render on check, composites transparent MOV overlay with bit-exact audio, handles composition mode + duration alignment, and restores snapshots on checkout", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-hf-render-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-hf-render-"));
     tempDirs.push(dir);
     const inputMp4 = path.join(dir, "clip.mp4");
     await createSampleMp4(inputMp4, 2, "320x240");

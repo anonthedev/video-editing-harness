@@ -12,6 +12,9 @@ import {
   BrollOpSchema,
   buildVersionTreeHierarchy,
   EdlOpSchema,
+  ExportFitModeSchema,
+  ExportPlatformPresetSchema,
+  ExportQualitySchema,
   formatCompactTranscript,
   formatVersionTree,
   FramingModeSchema,
@@ -23,11 +26,12 @@ import {
   readVadTimeline,
   SourceClipRoleSchema,
   summarizeEdl,
+  VideoEncoderKindSchema,
   WebCaptureActionsSchema,
   writeEdl,
   type BrollOp,
   type EdlOp,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   addSourceClip,
   analyzeVideo,
@@ -38,6 +42,9 @@ import {
   defaultStockMediaClient,
   enhanceAudio,
   ensureVersionTree,
+  exportSubtitles,
+  exportVideo,
+  extractThumbnail,
   getBrollPlan,
   getVersionAlignedTranscript,
   getVersionDetails,
@@ -61,9 +68,9 @@ import {
   type PlaywrightAssetRenderer,
   type StockMediaClient,
   type Transcriber,
-} from "@veh/media";
+} from "@shilp/media";
 
-export interface VehMcpDependencies {
+export interface ShilpMcpDependencies {
   transcriber?: Transcriber;
   faceDetector?: FaceDetector;
   stockClient?: StockMediaClient;
@@ -77,9 +84,9 @@ export interface VehMcpDependencies {
   defaultPrompt?: string;
 }
 
-export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
+export function createShilpMcpServer(deps: ShilpMcpDependencies = {}): McpServer {
   const server = new McpServer({
-    name: "video-editing-harness",
+    name: "shilp",
     version: "0.0.1",
   });
 
@@ -149,7 +156,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       versionId: z
         .string()
         .min(1)
@@ -209,7 +216,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
     },
     async ({ workspaceDir }) => {
       const [edl, transcript, rms, vad] = await Promise.all([
@@ -238,7 +245,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       ops: z
         .array(EdlOpSchema)
         .min(1)
@@ -278,7 +285,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       outputPath: z
         .string()
         .optional()
@@ -386,7 +393,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
         .string()
         .min(1)
         .describe(
-          "Path to the .veh workspace directory. Used as cwd and write boundary.",
+          "Path to the .shilp workspace directory. Used as cwd and write boundary.",
         ),
       args: z
         .array(z.string().min(1))
@@ -474,7 +481,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .optional()
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       videoPath: z
         .string()
         .optional()
@@ -540,7 +547,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .optional()
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       videoPath: z
         .string()
         .optional()
@@ -667,7 +674,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .optional()
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       videoPath: z
         .string()
         .optional()
@@ -786,7 +793,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       url: z.string().min(1).describe("http:// or https:// download URL."),
       fileName: z
         .string()
@@ -817,7 +824,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       url: z.string().min(1).describe("http:// or https:// URL to capture."),
       mode: z
         .enum(["video", "image"])
@@ -873,7 +880,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       html: z
         .string()
         .min(1)
@@ -932,7 +939,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
     },
     async ({ workspaceDir }) => {
       const plan = await getBrollPlan(workspaceDir);
@@ -954,7 +961,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       ops: z
         .array(BrollOpSchema)
         .min(1)
@@ -988,7 +995,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       inputVideoPath: z
         .string()
         .optional()
@@ -1056,7 +1063,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
     },
     async ({ workspaceDir }) => {
       const { workspaceDir: ws, tree } = await ensureVersionTree(workspaceDir);
@@ -1086,7 +1093,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       versionId: z
         .string()
         .min(1)
@@ -1118,7 +1125,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       name: z
         .string()
         .min(1)
@@ -1164,7 +1171,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       name: z
         .string()
         .min(1)
@@ -1200,7 +1207,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       name: z
         .string()
         .min(1)
@@ -1231,7 +1238,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       name: z
         .string()
         .min(1)
@@ -1268,7 +1275,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       name: z
         .string()
         .min(1)
@@ -1303,7 +1310,7 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
       workspaceDir: z
         .string()
         .min(1)
-        .describe("Path to the .veh workspace directory."),
+        .describe("Path to the .shilp workspace directory."),
       name: z
         .string()
         .min(1)
@@ -1553,13 +1560,82 @@ export function createVehMcpServer(deps: VehMcpDependencies = {}): McpServer {
     },
   );
 
+  server.tool(
+    "export_video",
+    "Export a platform-ready deliverable MP4 (Reels/TikTok 9:16, YouTube Shorts, YouTube 16:9, LinkedIn 4:5, Square 1:1, or source) into <workspace>/exports/ using auto-detected GPU hardware acceleration when available, plus optional .srt/.vtt subtitles and thumbnail PNG. Does not mutate versions.json.",
+    {
+      workspaceDir: z.string().min(1).describe("Path to the workspace directory."),
+      versionId: z.string().min(1).optional().describe("Version id to export (defaults to active head)."),
+      preset: ExportPlatformPresetSchema.optional().describe("Platform preset (default: 'source')."),
+      quality: ExportQualitySchema.optional().describe("Quality tier: 'high' (default), 'balanced', or 'compact'."),
+      fitMode: ExportFitModeSchema.optional().describe("Aspect conversion mode: 'cover' (face-centered crop, default) or 'contain' (blurred backdrop)."),
+      encoder: VideoEncoderKindSchema.optional().describe("H.264 encoder override ('auto' uses detected GPU with libx264 fallback)."),
+      includeSrt: z.boolean().optional().describe("Also export aligned .srt subtitles."),
+      includeVtt: z.boolean().optional().describe("Also export aligned .vtt subtitles."),
+      thumbnailTimeMs: z.number().nonnegative().optional().describe("Optional timestamp in ms to extract a companion thumbnail PNG."),
+      outputPath: z.string().optional().describe("Optional extra copy destination path."),
+    },
+    async (args) => {
+      const result = await exportVideo({
+        ...args,
+        versionId: args.versionId ?? pendingBaseVersionId,
+        allowedOutputPaths: deps.allowedOutputPaths,
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      };
+    },
+  );
+
+  server.tool(
+    "export_subtitles",
+    "Generate aligned .srt and/or .vtt subtitle files from the active version's projected transcript into <workspace>/exports/.",
+    {
+      workspaceDir: z.string().min(1).describe("Path to the workspace directory."),
+      versionId: z.string().min(1).optional().describe("Version id to align timestamps to (defaults to active head)."),
+      format: z.enum(["srt", "vtt", "both"]).optional().describe("Subtitle format (default: 'both')."),
+      maxWordsPerCue: z.number().int().min(1).max(20).optional().describe("Maximum words per subtitle cue (default: 6)."),
+    },
+    async (args) => {
+      const result = await exportSubtitles({
+        ...args,
+        versionId: args.versionId ?? pendingBaseVersionId,
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      };
+    },
+  );
+
+  server.tool(
+    "extract_thumbnail",
+    "Extract a crisp PNG thumbnail frame at a specified timestamp (ms) from a video version into <workspace>/exports/.",
+    {
+      workspaceDir: z.string().min(1).describe("Path to the workspace directory."),
+      versionId: z.string().min(1).optional().describe("Version id to sample (defaults to active head)."),
+      timeMs: z.number().nonnegative().optional().describe("Timestamp in ms to capture."),
+      width: z.number().int().positive().optional().describe("Optional target width in pixels."),
+      outputPath: z.string().optional().describe("Optional output PNG path."),
+    },
+    async (args) => {
+      const result = await extractThumbnail({
+        ...args,
+        versionId: args.versionId ?? pendingBaseVersionId,
+        allowedOutputPaths: deps.allowedOutputPaths,
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      };
+    },
+  );
+
   return server;
 }
 
 export async function startStdioMcpServer(
-  deps: VehMcpDependencies = {},
+  deps: ShilpMcpDependencies = {},
 ): Promise<void> {
-  const server = createVehMcpServer(deps);
+  const server = createShilpMcpServer(deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

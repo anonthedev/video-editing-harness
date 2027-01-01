@@ -16,10 +16,11 @@ import {
   type AudioEnhanceSettings,
   type AudioMixDocument,
   type AudioSfxCue,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   resolveElevenLabsApiKey,
   tryResolveEnvKey,
+  SHILP_REPO_ROOT_DIR,
 } from "./env.js";
 import {
   assertFfmpegAvailable,
@@ -222,7 +223,7 @@ export async function enhanceAudio(
     ...(options.sfx !== undefined ? { sfx: options.sfx } : {}),
   });
 
-  const envSearchDirs = options.searchDirs ?? [ws, process.cwd()];
+  const envSearchDirs = options.searchDirs ?? [ws, process.cwd(), SHILP_REPO_ROOT_DIR];
   let providerUsed: "elevenlabs" | "local";
   let elevenLabsApiKey: string | undefined;
 

@@ -203,7 +203,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     if (match[1]) {
       const codeText = match[1].slice(1, -1);
       nodes.push(
-        <code key={key} className="veh-md-code">
+        <code key={key} className="shilp-md-code">
           {codeText}
         </code>,
       );
@@ -217,14 +217,14 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
             href={href}
             target="_blank"
             rel="noreferrer noopener"
-            className="veh-md-link"
+            className="shilp-md-link"
           >
             {renderInline(label, `${key}-a`)}
           </a>,
         );
       } else {
         nodes.push(
-          <code key={key} className="veh-md-code">
+          <code key={key} className="shilp-md-code">
             {label}
           </code>,
         );
@@ -277,12 +277,12 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   };
 
   return (
-    <div className="veh-md-pre-wrap">
-      <div className="veh-md-pre-header">
+    <div className="shilp-md-pre-wrap">
+      <div className="shilp-md-pre-header">
         <span>{lang || "code"}</span>
         <button
           type="button"
-          className="veh-md-copy-btn"
+          className="shilp-md-copy-btn"
           onClick={handleCopy}
           title="Copy code"
         >
@@ -290,7 +290,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
           <span>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
-      <pre className="veh-md-pre">
+      <pre className="shilp-md-pre">
         <code>{code}</code>
       </pre>
     </div>
@@ -310,7 +310,7 @@ export function MarkdownContent({
   }
 
   return (
-    <div className={`veh-md ${className ?? ""}`.trim()}>
+    <div className={`shilp-md ${className ?? ""}`.trim()}>
       {blocks.map((block, idx) => {
         const key = `b-${idx}`;
         switch (block.type) {
@@ -355,8 +355,8 @@ export function MarkdownContent({
             );
           case "table":
             return (
-              <div key={key} className="veh-md-table-wrap">
-                <table className="veh-md-table">
+              <div key={key} className="shilp-md-table-wrap">
+                <table className="shilp-md-table">
                   <thead>
                     <tr>
                       {block.headers.map((h, hi) => (

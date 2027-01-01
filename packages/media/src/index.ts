@@ -12,3 +12,6 @@ export * from "./versions.js";
 export * from "./hyperframes.js";
 export * from "./audio.js";
 export * from "./multiclip.js";
+export * from "./hwaccel.js";
+export * from "./doctor.js";
+export * from "./export.js";

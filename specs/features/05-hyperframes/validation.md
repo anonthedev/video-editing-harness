@@ -26,10 +26,10 @@ Fill these in when you run it.
 - Sample video(s): 5s vertical talking-head slice (`478x850`, 29fps, AAC) from `input2.mp4` + 5s EloTwin web capture (`390x740`, 30fps) in a temporary scratch copy
 - Date: 2026-12-29
 
-- [x] `veh hf init <workspace> --template overlay` exports `context.json` with projected word timings and `veh hf check <workspace>` passes cleanly via local `hyperframes`.
-- [x] `veh hf render <workspace> --mode overlay` composites transparent word-highlighted kinetic captions over the active video with bit-exact speaker audio and commits a `hyperframes` node in `veh versions <workspace>`.
-- [x] `veh hf init <workspace> --name demo --template pip` + `veh hf render <workspace> --name demo --mode composition` renders a full-screen app demo with a face-centered circular PiP bubble gliding corners without covering active UI, confirmed by contact sheet and playback.
-- [x] `veh hf preview <workspace>` serves a live scrubbable browser preview without committing a version, and `veh checkout <workspace> <id>` restores the snapshotted composition source directory cleanly.
+- [x] `shilp hf init <workspace> --template overlay` exports `context.json` with projected word timings and `shilp hf check <workspace>` passes cleanly via local `hyperframes`.
+- [x] `shilp hf render <workspace> --mode overlay` composites transparent word-highlighted kinetic captions over the active video with bit-exact speaker audio and commits a `hyperframes` node in `shilp versions <workspace>`.
+- [x] `shilp hf init <workspace> --name demo --template pip` + `shilp hf render <workspace> --name demo --mode composition` renders a full-screen app demo with a face-centered circular PiP bubble gliding corners without covering active UI, confirmed by contact sheet and playback.
+- [x] `shilp hf preview <workspace>` serves a live scrubbable browser preview without committing a version, and `shilp checkout <workspace> <id>` restores the snapshotted composition source directory cleanly.
 
 ## Record
 

@@ -126,7 +126,7 @@ describe("YuNet face detection, reframing, and contact sheets", () => {
   });
 
   it("runs local YuNetFaceDetector offline via onnxruntime-node and caches faces.json", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-yunet-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-yunet-"));
     tempDirs.push(dir);
     const clip = path.join(dir, "sample.mp4");
     await createLandscapeTestMp4(clip, 1);
@@ -158,7 +158,7 @@ describe("YuNet face detection, reframing, and contact sheets", () => {
   });
 
   it("reframes a landscape MP4 to 9:16 with static and moving tracks, blocks overwriting source, and renders contact sheets", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-reframe-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-reframe-"));
     tempDirs.push(dir);
     const clip = path.join(dir, "talk.mp4");
     await createLandscapeTestMp4(clip, 3);

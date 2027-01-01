@@ -2,7 +2,7 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { writeProjectManifest } from "@veh/core";
+import { writeProjectManifest } from "@shilp/core";
 import {
   FFMPEG_OUTPUT_OUTSIDE_WORKSPACE_ERROR,
   FFMPEG_PROTECTED_PATH_ERROR,
@@ -53,7 +53,7 @@ async function createSampleClip(
 
 describe("guarded ffmpeg and ffprobe tools", () => {
   it("probes media with runGuardedFfprobe and blocks file-writing flags", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-fftools-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-fftools-"));
     tempDirs.push(dir);
     const clip = path.join(dir, "clip.mp4");
     await createSampleClip(clip, 2);
@@ -85,11 +85,11 @@ describe("guarded ffmpeg and ffprobe tools", () => {
   });
 
   it("speeds up a clip, merges two clips via tempFiles, and runs null analysis passes", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-fftools-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-fftools-"));
     tempDirs.push(dir);
     const clipA = path.join(dir, "a.mp4");
     const clipB = path.join(dir, "b.mp4");
-    const workspaceDir = path.join(dir, "a.veh");
+    const workspaceDir = path.join(dir, "a.shilp");
 
     await createSampleClip(clipA, 2, 440);
     await createSampleClip(clipB, 2, 660);
@@ -159,10 +159,10 @@ describe("guarded ffmpeg and ffprobe tools", () => {
   });
 
   it("enforces workspace write boundary and protects source footage and metadata", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-ffguard-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-ffguard-"));
     tempDirs.push(dir);
     const sourceClip = path.join(dir, "source.mp4");
-    const workspaceDir = path.join(dir, "source.veh");
+    const workspaceDir = path.join(dir, "source.shilp");
     await createSampleClip(sourceClip, 1);
 
     const meta = await probeMedia(sourceClip);

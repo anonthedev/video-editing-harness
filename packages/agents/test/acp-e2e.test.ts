@@ -136,7 +136,7 @@ rl.on("line", (line) => {
           update: {
             sessionUpdate: "tool_call",
             toolCallId: "tc_slow",
-            title: "veh.analyze_video",
+            title: "shilp.analyze_video",
             status: "in_progress",
           },
         },
@@ -158,7 +158,7 @@ rl.on("line", (line) => {
       method: "session/request_permission",
       params: {
         sessionId: "ses_fake_42",
-        toolCall: { toolCallId: "tc_1", title: "veh.render_rough_cut" },
+        toolCall: { toolCallId: "tc_1", title: "shilp.render_rough_cut" },
         options: [
           { optionId: "deny", name: "Deny", kind: "reject_once" },
           { optionId: "allow_once", name: "Allow once", kind: "allow_once" },
@@ -200,7 +200,7 @@ rl.on("line", (line) => {
         update: {
           sessionUpdate: "tool_call",
           toolCallId: "tc_1",
-          title: "veh.render_rough_cut",
+          title: "shilp.render_rough_cut",
           rawInput: { workspaceDir: process.cwd() },
           status: "in_progress",
         },
@@ -252,9 +252,9 @@ rl.on("line", (line) => {
 
 describe("end-to-end ACP and multi-CLI agent adapters", () => {
   it("runs a full ACP v1 lifecycle (opencode, custom acp:, droid scoped MCP restore, abort, and auth hint)", async () => {
-    const tmp = await makeTempDir("veh-acp-e2e-");
+    const tmp = await makeTempDir("shilp-acp-e2e-");
     const binDir = path.join(tmp, "bin");
-    const wsDir = path.join(tmp, "clip.veh");
+    const wsDir = path.join(tmp, "clip.shilp");
     await mkdir(binDir, { recursive: true });
     await mkdir(wsDir, { recursive: true });
 
@@ -271,7 +271,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       userPrompt: "Cut fillers",
       model: "pro-acp-model",
       mcpServerCommand: process.execPath,
-      mcpServerArgs: ["/app/veh.js", "mcp"],
+      mcpServerArgs: ["/app/shilp.js", "mcp"],
       pathEnv: binDir,
       onTrace: (ev) => traces.push(ev),
     });
@@ -282,7 +282,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
     expect(res.exitCode).toBe(0);
     expect(res.finalMessage).toContain("Committed v1");
     expect(res.finalMessage).toContain("model=pro-acp-model");
-    expect(res.finalMessage).toContain("mcp=veh");
+    expect(res.finalMessage).toContain("mcp=shilp");
     expect(res.finalMessage).toContain("args=acp");
     expect(res.usage).toEqual({
       inputTokens: 1200,
@@ -290,7 +290,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       outputTokens: 85,
       reasoningOutputTokens: 20,
     });
-    expect(traces.some((t) => t.kind === "tool_start" && t.summary.includes("veh.render_rough_cut"))).toBe(true);
+    expect(traces.some((t) => t.kind === "tool_start" && t.summary.includes("shilp.render_rough_cut"))).toBe(true);
     expect(traces.some((t) => t.kind === "tool_end" && t.summary.includes("completed"))).toBe(true);
     expect(traces.some((t) => t.kind === "reasoning")).toBe(true);
     expect(traces.some((t) => t.kind === "usage")).toBe(true);
@@ -303,12 +303,12 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       videoPath: path.join(tmp, "clip.mp4"),
       userPrompt: "Inspect",
       mcpServerCommand: process.execPath,
-      mcpServerArgs: ["/app/veh.js", "mcp"],
+      mcpServerArgs: ["/app/shilp.js", "mcp"],
       pathEnv: binDir,
     });
     expect(customRes.agent).toBe("acp:my-acp-tool --serve-acp");
     expect(customRes.finalMessage).toContain("args=--serve-acp");
-    expect(customRes.finalMessage).toContain("mcp=veh");
+    expect(customRes.finalMessage).toContain("mcp=shilp");
 
     // Factory Droid writes temporary `.factory/mcp.json` and restores pre-existing file
     const factoryDir = path.join(wsDir, ".factory");
@@ -324,7 +324,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
         videoPath: path.join(tmp, "clip.mp4"),
         userPrompt: "Check",
         mcpServerCommand: process.execPath,
-        mcpServerArgs: ["/app/veh.js", "mcp"],
+        mcpServerArgs: ["/app/shilp.js", "mcp"],
         pathEnv: binDir,
       });
       expect(droidRes.exitCode).toBe(0);
@@ -349,7 +349,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
           videoPath: path.join(tmp, "clip.mp4"),
           userPrompt: "Cut",
           mcpServerCommand: process.execPath,
-          mcpServerArgs: ["/app/veh.js", "mcp"],
+          mcpServerArgs: ["/app/shilp.js", "mcp"],
           pathEnv: binDir,
         }),
       ).rejects.toThrow(/agy login/);
@@ -362,7 +362,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
         videoPath: path.join(tmp, "clip.mp4"),
         userPrompt: "Long task",
         mcpServerCommand: process.execPath,
-        mcpServerArgs: ["/app/veh.js", "mcp"],
+        mcpServerArgs: ["/app/shilp.js", "mcp"],
         pathEnv: binDir,
         signal: ac.signal,
         onTrace: (ev) => {
@@ -384,9 +384,9 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
   });
 
   it("runs Cursor (with scoped .cursor/mcp.json cleanup + `agent` fallback), Claude, Amp, and Goose CLIs end-to-end", async () => {
-    const tmp = await makeTempDir("veh-cli-e2e-");
+    const tmp = await makeTempDir("shilp-cli-e2e-");
     const binDir = path.join(tmp, "bin");
-    const wsDir = path.join(tmp, "clip.veh");
+    const wsDir = path.join(tmp, "clip.shilp");
     await mkdir(binDir, { recursive: true });
     await mkdir(wsDir, { recursive: true });
 
@@ -399,13 +399,13 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       const path = require("node:path");
       const mcpPath = path.join(process.cwd(), ".cursor", "mcp.json");
       const mcpCfg = JSON.parse(fs.readFileSync(mcpPath, "utf8"));
-      if (!mcpCfg.mcpServers?.veh?.command) {
-        console.error("Missing veh MCP config");
+      if (!mcpCfg.mcpServers?.shilp?.command) {
+        console.error("Missing shilp MCP config");
         process.exit(2);
       }
       console.log(JSON.stringify({ type: "system", session_id: "cur_1", model: "sonnet-4" }));
-      console.log(JSON.stringify({ type: "tool_call", subtype: "started", tool: { name: "veh_analyze_video", arguments: {} } }));
-      console.log(JSON.stringify({ type: "tool_call", subtype: "completed", tool: { name: "veh_analyze_video" } }));
+      console.log(JSON.stringify({ type: "tool_call", subtype: "started", tool: { name: "shilp_analyze_video", arguments: {} } }));
+      console.log(JSON.stringify({ type: "tool_call", subtype: "completed", tool: { name: "shilp_analyze_video" } }));
       console.log(JSON.stringify({ type: "result", session_id: "cur_1", result: "Cursor done.", token_usage: { input_tokens: 500, output_tokens: 40 } }));
       `,
     );
@@ -416,7 +416,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       videoPath: path.join(tmp, "clip.mp4"),
       userPrompt: "Cut fillers",
       mcpServerCommand: process.execPath,
-      mcpServerArgs: ["/app/veh.js", "mcp"],
+      mcpServerArgs: ["/app/shilp.js", "mcp"],
       pathEnv: binDir,
       onTrace: (e) => cursorTraces.push(e),
     });
@@ -436,7 +436,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       "claude",
       `
       console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "cl_99" }));
-      console.log(JSON.stringify({ type: "assistant", message: { model: "claude-opus-4-5", content: [{ type: "tool_use", id: "t1", name: "mcp__veh__get_edl", input: {} }] } }));
+      console.log(JSON.stringify({ type: "assistant", message: { model: "claude-opus-4-5", content: [{ type: "tool_use", id: "t1", name: "mcp__shilp__get_edl", input: {} }] } }));
       console.log(JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", is_error: false }] } }));
       console.log(JSON.stringify({ type: "result", result: "Claude done.", usage: { input_tokens: 800, cache_read_input_tokens: 200, output_tokens: 60 } }));
       `,
@@ -446,7 +446,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       videoPath: path.join(tmp, "clip.mp4"),
       userPrompt: "Inspect",
       mcpServerCommand: process.execPath,
-      mcpServerArgs: ["/app/veh.js", "mcp"],
+      mcpServerArgs: ["/app/shilp.js", "mcp"],
       pathEnv: binDir,
     });
     expect(claudeRes.threadId).toBe("cl_99");
@@ -465,7 +465,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       `
       const idx = process.argv.indexOf("--mcp-config");
       const cfg = JSON.parse(process.argv[idx + 1]);
-      if (!cfg.veh?.command) process.exit(3);
+      if (!cfg.shilp?.command) process.exit(3);
       console.log(JSON.stringify({ type: "result", session_id: "amp_7", result: "Amp done.", usage: { input_tokens: 300, output_tokens: 25 } }));
       `,
     );
@@ -474,7 +474,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       videoPath: path.join(tmp, "clip.mp4"),
       userPrompt: "Inspect",
       mcpServerCommand: process.execPath,
-      mcpServerArgs: ["/app/veh.js", "mcp"],
+      mcpServerArgs: ["/app/shilp.js", "mcp"],
       pathEnv: binDir,
     });
     expect(ampRes.agent).toBe("amp");
@@ -499,7 +499,7 @@ describe("end-to-end ACP and multi-CLI agent adapters", () => {
       videoPath: path.join(tmp, "clip.mp4"),
       userPrompt: "Inspect",
       mcpServerCommand: process.execPath,
-      mcpServerArgs: ["/app/veh.js", "mcp"],
+      mcpServerArgs: ["/app/shilp.js", "mcp"],
       pathEnv: binDir,
     });
     expect(gooseRes.agent).toBe("goose");

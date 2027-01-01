@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ensureWorkspaceLayout, workspacePaths } from "@veh/core";
+import { ensureWorkspaceLayout, workspacePaths } from "@shilp/core";
 import {
   buildStandardMcpConfigJson,
   withScopedWorkspaceFile,
@@ -821,7 +821,7 @@ export class AcpAgentAdapter implements AgentAdapter {
           id: msg.id,
           error: {
             code: -32601,
-            message: `Client method \`${msg.method}\` is not supported by veh.`,
+            message: `Client method \`${msg.method}\` is not supported by shilp.`,
           },
         });
         return;
@@ -897,7 +897,7 @@ export class AcpAgentAdapter implements AgentAdapter {
     try {
       const initResult = await sendRpc("initialize", {
         protocolVersion: 1,
-        clientInfo: { name: "video-editing-harness", version: "0.0.1" },
+        clientInfo: { name: "shilp", version: "0.0.1" },
         clientCapabilities: {},
       });
 
@@ -923,7 +923,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 
       const mcpServersPayload = [
         {
-          name: "veh",
+          name: "shilp",
           command: input.mcpServerCommand,
           args: input.mcpServerArgs,
           env: [],

@@ -23,13 +23,13 @@ Fill these in when you run it.
 
 - Machine / OS: Linux 6.8.0-138-generic
 - FFmpeg version: 6.1.1-3ubuntu5
-- Sample video(s): `input2.mp4` (copied workspace in `/tmp/veh-proof-04.*`, source & `input2.veh/` untouched)
+- Sample video(s): `input2.mp4` (copied workspace in `/tmp/shilp-proof-04.*`, source & `input2.shilp/` untouched)
 - Date: 2026-12-29
 
-- [x] Staged renders (`veh render`, `veh reframe --from v1`, `veh broll render`) build a branching tree in `veh versions <workspace>` without overwriting earlier outputs, and `output/current.mp4` symlinks cleanly to each newly committed version.
-- [x] `veh checkout <workspace> v1` switches `output/current.mp4` back to `v1`, restores `v1`'s working declarative state, and iterating from `v1` creates a new sibling branch without modifying `v2`, `v3`, or `v5`.
-- [x] Running a non-render `veh edit` or passing `--no-commit` produces no new node in `versions.json` and leaves `headId` and `output/current.mp4` unchanged.
-- [x] `veh versions delete <workspace> v3` deletes `versions/v3/` and reparents `v5` directly under `v1`, while `versions/v5/output.mp4` remains intact and playable.
+- [x] Staged renders (`shilp render`, `shilp reframe --from v1`, `shilp broll render`) build a branching tree in `shilp versions <workspace>` without overwriting earlier outputs, and `output/current.mp4` symlinks cleanly to each newly committed version.
+- [x] `shilp checkout <workspace> v1` switches `output/current.mp4` back to `v1`, restores `v1`'s working declarative state, and iterating from `v1` creates a new sibling branch without modifying `v2`, `v3`, or `v5`.
+- [x] Running a non-render `shilp edit` or passing `--no-commit` produces no new node in `versions.json` and leaves `headId` and `output/current.mp4` unchanged.
+- [x] `shilp versions delete <workspace> v3` deletes `versions/v3/` and reparents `v5` directly under `v1`, while `versions/v5/output.mp4` remains intact and playable.
 
 ## Record
 

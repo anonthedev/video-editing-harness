@@ -1,10 +1,17 @@
 {
-  "name": "@veh/cli",
+  "name": "@shilp/cli",
   "version": "0.0.1",
+  "description": "CLI entrypoint for Shilp",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "dist"
+  ],
   "bin": {
-    "veh": "./dist/index.js"
+    "shilp": "./dist/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -12,10 +19,10 @@
     "start": "node ./dist/index.js"
   },
   "dependencies": {
-    "@veh/agents": "workspace:*",
-    "@veh/core": "workspace:*",
-    "@veh/mcp-server": "workspace:*",
-    "@veh/media": "workspace:*",
-    "@veh/studio": "workspace:*"
+    "@shilp/agents": "workspace:*",
+    "@shilp/core": "workspace:*",
+    "@shilp/mcp-server": "workspace:*",
+    "@shilp/media": "workspace:*",
+    "@shilp/studio": "workspace:*"
   }
 }

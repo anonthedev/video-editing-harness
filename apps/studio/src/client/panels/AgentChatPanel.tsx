@@ -1,4 +1,4 @@
-import type { AgentName } from "@veh/agents";
+import type { AgentName } from "@shilp/agents";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   StudioChatAttachment,
@@ -18,6 +18,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ColumnsIcon,
   FilmIcon,
   MessageSquareIcon,
   PaperclipIcon,
@@ -37,21 +38,25 @@ const CUSTOM_ACP_VALUE = "__custom_acp__";
 const STARTER_PROMPTS = [
   {
     label: "Clean rough cut",
+    meta: "Fillers, breaths & pauses",
     prompt:
       "Remove filler words (um/uh), audible breaths, dead air, and retakes, then render a clean rough cut.",
   },
   {
-    label: "Isolate voice (BG removal)",
+    label: "Isolate voice",
+    meta: "Uses ElevenLabs",
     prompt:
       "Isolate my foreground voice and strip background voices/chatter using enhance_audio (ElevenLabs Voice Isolation), keeping video lossless.",
   },
   {
     label: "Reframe to 9:16",
+    meta: "Face tracking",
     prompt:
       "Track my face and reframe the video to 9:16 vertical for Reels/TikTok with smooth framing, then verify with a contact sheet.",
   },
   {
     label: "Kinetic captions",
+    meta: "Motion overlay",
     prompt:
       "Add bold, modern word-highlighted kinetic captions using HyperFrames, check them, and render.",
   },
@@ -60,11 +65,13 @@ const STARTER_PROMPTS = [
 const EMPTY_PROJECT_PROMPTS = [
   {
     label: "Stitch dropped takes",
+    meta: "Assemble + rough cut",
     prompt:
       "List all source clips in this project folder, assemble them in order into one unified timeline, then transcribe and remove filler words.",
   },
   {
     label: "Clean voice + rough cut",
+    meta: "Assemble + audio",
     prompt:
       "Assemble my source clips, remove background voices with isolate_voice, and trim dead air and fillers.",
   },
@@ -75,30 +82,30 @@ function ToolStepRow({ step }: { step: AgentToolStep }) {
   const hasDetails = Boolean(step.rawArgs || step.error);
 
   return (
-    <div className={`veh-loop-step veh-loop-step--${step.status}`}>
+    <div className={`shilp-loop-step shilp-loop-step--${step.status}`}>
       <button
         type="button"
-        className="veh-loop-step-row"
+        className="shilp-loop-step-row"
         disabled={!hasDetails}
         onClick={() => hasDetails && setExpanded((v) => !v)}
       >
-        <span className="veh-loop-step-icon">
+        <span className="shilp-loop-step-icon">
           {step.status === "running" ? (
-            <SpinnerIcon size={12} />
+            <SpinnerIcon size={11} />
           ) : step.status === "error" ? (
-            <AlertIcon size={12} />
+            <AlertIcon size={11} />
           ) : (
-            <CheckIcon size={12} />
+            <CheckIcon size={11} />
           )}
         </span>
-        <span className="veh-loop-step-label">{step.label}</span>
+        <span className="shilp-loop-step-label">{step.label}</span>
         {step.argsPreview && (
-          <span className="veh-loop-step-args">{step.argsPreview}</span>
+          <span className="shilp-loop-step-args">{step.argsPreview}</span>
         )}
-        <span className="veh-loop-step-meta">
+        <span className="shilp-loop-step-meta">
           {step.durationMs !== undefined ? formatDurationMs(step.durationMs) : ""}
           {hasDetails && (
-            <span className="veh-loop-step-caret">
+            <span className="shilp-loop-step-caret">
               {expanded ? (
                 <ChevronDownIcon size={11} />
               ) : (
@@ -110,13 +117,13 @@ function ToolStepRow({ step }: { step: AgentToolStep }) {
       </button>
 
       {expanded && hasDetails && (
-        <div className="veh-loop-step-detail">
-          <div className="veh-loop-step-detail-name">{step.rawToolName}</div>
+        <div className="shilp-loop-step-detail">
+          <div className="shilp-loop-step-detail-name">{step.rawToolName}</div>
           {step.rawArgs && (
-            <pre className="veh-loop-step-detail-pre">{step.rawArgs}</pre>
+            <pre className="shilp-loop-step-detail-pre">{step.rawArgs}</pre>
           )}
           {step.error && (
-            <div className="veh-loop-step-detail-err">{step.error}</div>
+            <div className="shilp-loop-step-detail-err">{step.error}</div>
           )}
         </div>
       )}
@@ -135,24 +142,24 @@ function ThoughtStepBlock({
   const preview = text.replace(/\s+/g, " ").trim();
 
   return (
-    <div className="veh-thought-card">
+    <div className="shilp-thought-card">
       <button
         type="button"
-        className="veh-thought-toggle"
+        className="shilp-thought-toggle"
         onClick={() => setOpen((v) => !v)}
       >
-        <BrainIcon size={12} className="veh-thought-icon" />
-        <span className="veh-thought-title">Thinking</span>
+        <BrainIcon size={11} className="shilp-muted" />
+        <span className="shilp-thought-title">Thinking</span>
         {!open && (
-          <span className="veh-thought-preview">
-            {preview.length > 72 ? `${preview.slice(0, 69)}…` : preview}
+          <span className="shilp-thought-preview">
+            {preview.length > 64 ? `${preview.slice(0, 61)}…` : preview}
           </span>
         )}
-        <span className="veh-loop-step-caret">
+        <span className="shilp-loop-step-caret">
           {open ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
         </span>
       </button>
-      {open && <div className="veh-thought-body">{text}</div>}
+      {open && <div className="shilp-thought-body">{text}</div>}
     </div>
   );
 }
@@ -172,22 +179,22 @@ function LoopStepItem({
   }
   if (step.kind === "warning") {
     return (
-      <div className="veh-loop-note veh-loop-note--warning">
-        <AlertIcon size={12} />
+      <div className="shilp-loop-note shilp-loop-note--warning">
+        <AlertIcon size={11} />
         <span>{step.text}</span>
       </div>
     );
   }
   if (step.kind === "plan") {
     return (
-      <div className="veh-loop-note veh-loop-note--plan">
-        <SparklesIcon size={12} />
+      <div className="shilp-loop-note">
+        <SparklesIcon size={11} />
         <span>{step.text}</span>
       </div>
     );
   }
   return (
-    <div className="veh-loop-note">
+    <div className="shilp-loop-note">
       <span>{step.text}</span>
     </div>
   );
@@ -214,12 +221,10 @@ function AssistantActivityBlock({ msg }: { msg: StudioChatMessage }) {
     } else {
       summaryParts.push("Working…");
     }
+  } else if (view.elapsedMs !== null) {
+    summaryParts.push(`Worked ${formatDurationMs(view.elapsedMs)}`);
   } else {
-    if (view.elapsedMs !== null) {
-      summaryParts.push(`Worked ${formatDurationMs(view.elapsedMs)}`);
-    } else {
-      summaryParts.push("Activity");
-    }
+    summaryParts.push("Activity");
   }
 
   if (view.toolCount > 0) {
@@ -234,60 +239,60 @@ function AssistantActivityBlock({ msg }: { msg: StudioChatMessage }) {
   }
 
   return (
-    <div className={`veh-activity ${isRunning ? "veh-activity--running" : ""}`}>
+    <div className={`shilp-activity ${isRunning ? "shilp-activity--running" : ""}`}>
       <button
         type="button"
-        className="veh-activity-header"
+        className="shilp-activity-header"
         onClick={() => setUserExpanded(!isOpen)}
       >
-        <span className="veh-activity-status-icon">
+        <span className="shilp-activity-status-icon">
           {isRunning ? (
-            <SpinnerIcon size={12} />
+            <SpinnerIcon size={11} />
           ) : view.toolCount > 0 ? (
-            <WrenchIcon size={12} />
+            <WrenchIcon size={11} />
           ) : (
-            <BrainIcon size={12} />
+            <BrainIcon size={11} />
           )}
         </span>
-        <span className="veh-activity-summary">
+        <span className="shilp-activity-summary">
           {summaryParts.join(" · ")}
         </span>
-        <span className="veh-activity-chevron">
-          {isOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+        <span className="shilp-activity-chevron">
+          {isOpen ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
         </span>
       </button>
 
       {isOpen && (
-        <div className="veh-activity-body">
+        <div className="shilp-activity-body">
           {view.steps.length > 0 ? (
-            <div className="veh-loop-timeline">
+            <div className="shilp-loop-timeline">
               {view.steps.map((step) => (
                 <LoopStepItem key={step.id} step={step} isRunning={isRunning} />
               ))}
             </div>
           ) : isRunning ? (
-            <div className="veh-loop-thinking-live">
-              <span className="veh-pulse-dot" />
-              <span>Analyzing request and planning edits…</span>
+            <div className="shilp-loop-thinking-live">
+              <SpinnerIcon size={11} />
+              <span>Planning edits…</span>
             </div>
           ) : null}
 
           {view.rawCount > 0 && (
-            <div className="veh-raw-toggle-wrap">
+            <div className="shilp-raw-toggle-wrap">
               <button
                 type="button"
-                className="veh-raw-toggle"
+                className="shilp-raw-toggle"
                 onClick={() => setShowRaw((v) => !v)}
               >
                 {showRaw
                   ? "Hide raw events"
-                  : `Inspect raw events (${view.rawCount})`}
+                  : `Raw events (${view.rawCount})`}
               </button>
               {showRaw && (
-                <div className="veh-raw-log">
+                <div className="shilp-raw-log">
                   {msg.traces.map((tr, i) => (
-                    <div key={`${msg.id}-raw-${i}`} className="veh-raw-log-row">
-                      <span className="veh-raw-log-kind">{tr.kind}</span>
+                    <div key={`${msg.id}-raw-${i}`} className="shilp-raw-log-row">
+                      <span className="shilp-raw-log-kind">{tr.kind}</span>
                       <span>{tr.summary}</span>
                     </div>
                   ))}
@@ -309,16 +314,24 @@ export function AgentChatPanel() {
   const selectThread = useStudioStore((s) => s.selectThread);
   const setToast = useStudioStore((s) => s.setToast);
   const chatPromptRequest = useStudioStore((s) => s.chatPromptRequest);
+  const consumeChatPrompt = useStudioStore((s) => s.consumeChatPrompt);
+  const requestCheckoutVersion = useStudioStore((s) => s.requestCheckoutVersion);
+  const openCompare = useStudioStore((s) => s.openCompare);
 
   const [selectedOption, setSelectedOption] = useState<string>(
     state?.defaultAgent ?? "codex",
   );
   const [agentMenuOpen, setAgentMenuOpen] = useState(false);
   const [threadMenuOpen, setThreadMenuOpen] = useState(false);
+  const [confirmDeleteThreadId, setConfirmDeleteThreadId] = useState<string | null>(
+    null,
+  );
   const [showUnavailableAgents, setShowUnavailableAgents] = useState(false);
   const [customAcpCommand, setCustomAcpCommand] = useState("");
   const [model, setModel] = useState(state?.defaultModel ?? "");
-  const [showModelInput, setShowModelInput] = useState(Boolean(state?.defaultModel));
+  const [showModelInput, setShowModelInput] = useState(
+    Boolean(state?.defaultModel),
+  );
   const [prompt, setPrompt] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<
     StudioChatAttachment[]
@@ -327,13 +340,17 @@ export function AgentChatPanel() {
   const [dragOverComposer, setDragOverComposer] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [creatingThread, setCreatingThread] = useState(false);
+  const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null);
+  const [showJumpLatest, setShowJumpLatest] = useState(false);
 
-  const listEndRef = useRef<HTMLDivElement | null>(null);
+  const scrollListRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pickerRef = useRef<HTMLDivElement | null>(null);
   const threadPickerRef = useRef<HTMLDivElement | null>(null);
   const attachInputRef = useRef<HTMLInputElement | null>(null);
   const initializedDefaultsRef = useRef(false);
+  const nearBottomRef = useRef(true);
 
   useEffect(() => {
     if (!agentMenuOpen && !threadMenuOpen) {
@@ -353,12 +370,14 @@ export function AgentChatPanel() {
         !threadPickerRef.current.contains(e.target as Node)
       ) {
         setThreadMenuOpen(false);
+        setConfirmDeleteThreadId(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setAgentMenuOpen(false);
         setThreadMenuOpen(false);
+        setConfirmDeleteThreadId(null);
       }
     };
     window.addEventListener("mousedown", onPointerDown);
@@ -388,46 +407,54 @@ export function AgentChatPanel() {
     }
   }, [state]);
 
-  // Accept prompt handoffs from other panels.
+  // Consume prompt handoffs exactly once and focus composer.
   useEffect(() => {
     if (!chatPromptRequest) {
       return;
     }
-    setPrompt(chatPromptRequest.text);
+    const incoming = chatPromptRequest.text;
+    consumeChatPrompt();
+    setPrompt((prev) => (prev.trim() ? `${prev.trim()}\n\n${incoming}` : incoming));
     requestAnimationFrame(() => {
       textareaRef.current?.focus();
     });
-  }, [chatPromptRequest]);
+  }, [chatPromptRequest, consumeChatPrompt]);
 
-  // Auto-grow composer textarea.
+  // Auto-grow composer textarea cleanly.
   useEffect(() => {
     const el = textareaRef.current;
-    if (!el) {
-      return;
-    }
+    if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(160, Math.max(40, el.scrollHeight))}px`;
+    el.style.height = `${Math.min(150, Math.max(40, el.scrollHeight))}px`;
   }, [prompt]);
 
+  // Follow new messages ONLY when user is within 48px of bottom (never fight manual scroll).
+  const msgCount = state?.chatMessages.length ?? 0;
+  const lastTraceCount = state?.chatMessages.at(-1)?.traces.length ?? 0;
+  const lastStatus = state?.chatMessages.at(-1)?.status;
+
   useEffect(() => {
-    listEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [
-    state?.activeThreadId,
-    state?.chatMessages.length,
-    state?.chatMessages.at(-1)?.traces.length,
-    state?.chatMessages.at(-1)?.status,
-  ]);
+    const el = scrollListRef.current;
+    if (!el) return;
+    if (nearBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+      setShowJumpLatest(false);
+    } else if (msgCount > 0) {
+      setShowJumpLatest(true);
+    }
+  }, [state?.activeThreadId, msgCount, lastTraceCount, lastStatus]);
 
   if (!state) {
     return (
-      <div className="veh-panel">
-        <div className="veh-empty">Loading agent chat…</div>
+      <div className="shilp-panel">
+        <div className="shilp-empty">Loading agent…</div>
       </div>
     );
   }
 
   const activeThread =
     state.threads.find((t) => t.id === state.activeThreadId) ?? state.threads[0];
+  const headId = state.activeVersion?.id ?? null;
 
   const isCustomAcp = selectedOption === CUSTOM_ACP_VALUE;
   const trimmedCustom = customAcpCommand.trim();
@@ -443,7 +470,7 @@ export function AgentChatPanel() {
   const activeAgentLabel = isCustomAcp
     ? trimmedCustom
       ? `ACP (${trimmedCustom})`
-      : "custom ACP agent"
+      : "custom ACP"
     : (selectedMeta?.displayName ?? selectedOption);
 
   const readyAgents = state.agents.filter((a) => a.available);
@@ -473,7 +500,7 @@ export function AgentChatPanel() {
       setPendingAttachments((prev) => [...prev, ...res.uploaded]);
       setToast({
         kind: "success",
-        text: `Attached ${res.uploaded.length} file${res.uploaded.length === 1 ? "" : "s"} to project & message.`,
+        text: `Imported & attached ${res.uploaded.length} file${res.uploaded.length === 1 ? "" : "s"}.`,
       });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -483,7 +510,9 @@ export function AgentChatPanel() {
   };
 
   const handleCreateThread = async () => {
+    if (creatingThread || isAgentRunning) return;
     setPanelError(null);
+    setCreatingThread(true);
     try {
       const res = await studioApi.createThread({
         agent: effectiveAgent,
@@ -491,39 +520,55 @@ export function AgentChatPanel() {
       });
       applyServerState(res.state);
       setThreadMenuOpen(false);
+      setConfirmDeleteThreadId(null);
       setPendingAttachments([]);
+      setShowJumpLatest(false);
+      nearBottomRef.current = true;
+      requestAnimationFrame(() => textareaRef.current?.focus());
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreatingThread(false);
     }
   };
 
   const handleDeleteThread = async (threadId: string) => {
+    if (deletingThreadId) return;
     setPanelError(null);
+    setDeletingThreadId(threadId);
     try {
       const res = await studioApi.deleteThread(threadId);
       applyServerState(res.state);
+      setConfirmDeleteThreadId(null);
       setThreadMenuOpen(false);
+      setShowJumpLatest(false);
+      nearBottomRef.current = true;
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeletingThreadId(null);
     }
   };
 
   const handleSend = async (overridePrompt?: string) => {
-    const trimmed = (overridePrompt ?? prompt).trim();
-    if (!trimmed) {
+    if (isAgentRunning || isOtherJobRunning || uploadingFiles) {
       return;
     }
+    const trimmed = (overridePrompt ?? prompt).trim();
+    if (!trimmed) return;
     if (isCustomAcp && !trimmedCustom) {
       setPanelError(
-        'Enter an ACP command (e.g. `my-agent --acp`) before sending.',
+        "Enter an ACP command (e.g. `my-agent --acp`) before sending.",
       );
       return;
     }
     setPanelError(null);
     setSending(true);
+    const prevPrompt = prompt;
     const attachmentsToSend = [...pendingAttachments];
     setPrompt("");
     setPendingAttachments([]);
+    nearBottomRef.current = true;
     try {
       const res = await studioApi.sendAgentChat({
         prompt: trimmed,
@@ -539,6 +584,11 @@ export function AgentChatPanel() {
         setBranchBaseVersionId(null);
       }
     } catch (err) {
+      // Restore draft on failure so the user can retry without retyping.
+      setPrompt((cur) => (cur.trim() ? cur : prevPrompt));
+      setPendingAttachments((cur) =>
+        cur.length > 0 ? cur : attachmentsToSend,
+      );
       setPanelError(err instanceof Error ? err.message : String(err));
     } finally {
       setSending(false);
@@ -554,21 +604,17 @@ export function AgentChatPanel() {
     }
   };
 
-  const handleCheckoutCommitted = async (versionId: string) => {
-    try {
-      const res = await studioApi.checkoutVersion(versionId);
-      applyServerState(res.state, { preferCommitted: true });
-      setToast({ kind: "success", text: `Switched preview to ${versionId}.` });
-    } catch (err) {
-      setPanelError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
   const activeStarters = state.isEmpty ? EMPTY_PROJECT_PROMPTS : STARTER_PROMPTS;
+  const canSend =
+    !isAgentRunning &&
+    !isOtherJobRunning &&
+    !uploadingFiles &&
+    Boolean(prompt.trim()) &&
+    (!isCustomAcp || Boolean(trimmedCustom));
 
   return (
     <div
-      className="veh-panel veh-chat-panel"
+      className="shilp-panel shilp-chat-panel"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -602,63 +648,82 @@ export function AgentChatPanel() {
         }}
       />
 
-      {/* Persistent SQLite Thread Bar */}
-      <div className="veh-thread-bar">
-        <div className="veh-thread-picker" ref={threadPickerRef}>
+      {/* 36px Thread Header */}
+      <div className="shilp-drawer-header">
+        <div className="shilp-popover-anchor" ref={threadPickerRef} style={{ minWidth: 0, flex: 1 }}>
           <button
             type="button"
-            className="veh-thread-trigger"
+            className="shilp-thread-trigger"
+            aria-haspopup="listbox"
+            aria-expanded={threadMenuOpen}
             onClick={() => setThreadMenuOpen((v) => !v)}
-            title="Switch conversation thread (saved in studio.db)"
+            title="Switch chat thread"
           >
-            <MessageSquareIcon size={12} style={{ opacity: 0.7, flexShrink: 0 }} />
-            <span className="veh-thread-trigger-title">
+            <MessageSquareIcon size={12} className="shilp-muted" style={{ flexShrink: 0 }} />
+            <span className="shilp-thread-trigger-title">
               {activeThread?.title ?? "Main chat"}
             </span>
             {activeThread?.agentSessionId && (
               <span
-                className="veh-thread-session-dot"
-                title="Active session resume enabled"
+                className="shilp-session-dot"
+                title="Resumable agent session"
               />
             )}
-            <ChevronDownIcon size={11} style={{ opacity: 0.6, flexShrink: 0 }} />
+            <ChevronDownIcon size={11} className="shilp-trigger-caret" />
           </button>
 
           {threadMenuOpen && (
-            <div className="veh-thread-menu" role="listbox" aria-label="Chat threads">
-              <div className="veh-agent-section">
-                Saved Threads ({state.threads.length})
+            <div className="shilp-menu shilp-thread-menu" role="listbox" aria-label="Chat threads">
+              <div className="shilp-menu-section">
+                Threads ({state.threads.length})
               </div>
               {state.threads.map((thr) => {
                 const isActive = thr.id === state.activeThreadId;
+                const confirming = confirmDeleteThreadId === thr.id;
                 return (
                   <div
                     key={thr.id}
-                    className={`veh-thread-option-row ${isActive ? "veh-thread-option-row--active" : ""}`}
+                    className={`shilp-thread-option-row ${isActive ? "shilp-thread-option-row--active" : ""}`}
                   >
                     <button
                       type="button"
-                      className="veh-thread-option-main"
+                      className="shilp-thread-option-main"
                       onClick={() => {
                         setThreadMenuOpen(false);
+                        setConfirmDeleteThreadId(null);
+                        setShowJumpLatest(false);
+                        nearBottomRef.current = true;
                         void selectThread(thr.id);
                       }}
                     >
-                      <span className="veh-thread-option-title">{thr.title}</span>
-                      <span className="veh-thread-option-meta">
-                        {agentDisplayNameFor(thr.agent)} · {thr.messageCount} msg
+                      <span className="shilp-thread-option-title">
+                        {thr.title}
+                      </span>
+                      <span className="shilp-thread-option-meta">
+                        {agentDisplayNameFor(thr.agent)} · {thr.messageCount}
                       </span>
                     </button>
-                    {state.threads.length > 1 && (
-                      <button
-                        type="button"
-                        className="veh-icon-btn veh-icon-btn--danger"
-                        title="Delete thread"
-                        onClick={() => void handleDeleteThread(thr.id)}
-                      >
-                        <TrashIcon size={11} />
-                      </button>
-                    )}
+                    {state.threads.length > 1 &&
+                      (confirming ? (
+                        <button
+                          type="button"
+                          className="shilp-btn shilp-btn--danger shilp-btn--xs"
+                          disabled={deletingThreadId === thr.id}
+                          onClick={() => void handleDeleteThread(thr.id)}
+                        >
+                          Delete
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="shilp-icon-btn shilp-icon-btn--danger"
+                          title="Delete thread"
+                          aria-label={`Delete thread ${thr.title}`}
+                          onClick={() => setConfirmDeleteThreadId(thr.id)}
+                        >
+                          <TrashIcon size={11} />
+                        </button>
+                      ))}
                   </div>
                 );
               })}
@@ -668,61 +733,55 @@ export function AgentChatPanel() {
 
         <button
           type="button"
-          className="veh-btn veh-btn--ghost veh-btn--xs"
-          disabled={isAgentRunning}
+          className="shilp-icon-btn"
+          disabled={isAgentRunning || creatingThread}
           onClick={() => void handleCreateThread()}
-          title="Start a new chat thread"
+          title="New chat thread"
+          aria-label="New chat thread"
         >
-          <PlusIcon size={11} />
-          <span>New</span>
+          <PlusIcon size={14} />
         </button>
       </div>
 
-      {branchBaseVersionId && (
-        <div className="veh-chat-branch-bar">
-          <span>
-            Branching next edit from <code>{branchBaseVersionId}</code>
-          </span>
-          <button
-            type="button"
-            className="veh-btn veh-btn--ghost veh-btn--xs"
-            onClick={() => setBranchBaseVersionId(null)}
-          >
-            Clear
-          </button>
-        </div>
-      )}
-
-      <div className="veh-chat-list">
-        {panelError && <div className="veh-error-banner">{panelError}</div>}
-
+      {/* Message Stream */}
+      <div
+        ref={scrollListRef}
+        className="shilp-chat-list"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+          const isNear = distFromBottom <= 48;
+          nearBottomRef.current = isNear;
+          if (isNear && showJumpLatest) {
+            setShowJumpLatest(false);
+          }
+        }}
+      >
         {state.chatMessages.length === 0 ? (
-          <div className="veh-chat-empty">
-            <div className="veh-chat-empty-badge">
-              <SparklesIcon size={18} />
+          <div className="shilp-chat-empty">
+            <div className="shilp-chat-empty-heading">
+              Ask {activeAgentLabel} to edit
             </div>
-            <div className="veh-chat-empty-title">
-              Edit with {activeAgentLabel}
-            </div>
-            <p className="veh-chat-empty-sub">
+            <p className="shilp-chat-empty-sub">
               {state.isEmpty
-                ? "Drop or attach source videos right here, then tell the agent how to stitch, clean audio, and style your video."
-                : "Describe cuts, voice cleanup, framing, B-roll, or kinetic captions in plain language. Conversation history persists across restarts in studio.db."}
+                ? "Attach source footage or describe how to assemble your timeline."
+                : "Describe cuts, voice cleanup, framing, B-roll, or captions."}
             </p>
-            <div className="veh-starter-grid">
+            <div className="shilp-starter-list">
+              <div className="shilp-section-label">Examples</div>
               {activeStarters.map((item) => (
                 <button
                   key={item.label}
                   type="button"
-                  className="veh-starter-chip"
+                  className="shilp-starter-row"
                   disabled={isAgentRunning || isOtherJobRunning}
                   onClick={() => {
                     setPrompt(item.prompt);
                     requestAnimationFrame(() => textareaRef.current?.focus());
                   }}
                 >
-                  <span className="veh-starter-chip-title">{item.label}</span>
-                  <span className="veh-starter-chip-sub">{item.prompt}</span>
+                  <span className="shilp-starter-row-label">{item.label}</span>
+                  <span className="shilp-starter-row-meta">{item.meta}</span>
                 </button>
               ))}
             </div>
@@ -731,14 +790,14 @@ export function AgentChatPanel() {
           state.chatMessages.map((msg) => {
             if (msg.role === "user") {
               return (
-                <div key={msg.id} className="veh-msg-row veh-msg-row--user">
-                  <div className="veh-user-bubble">
+                <div key={msg.id} className="shilp-msg-row shilp-msg-row--user">
+                  <div className="shilp-user-bubble">
                     {msg.attachments && msg.attachments.length > 0 && (
-                      <div className="veh-msg-attachments">
+                      <div className="shilp-msg-attachments">
                         {msg.attachments.map((att) => (
                           <span
                             key={att.relativePath}
-                            className="veh-attach-chip veh-attach-chip--sent"
+                            className="shilp-attach-chip"
                           >
                             <PaperclipIcon size={10} />
                             <span>{att.fileName}</span>
@@ -746,10 +805,10 @@ export function AgentChatPanel() {
                         ))}
                       </div>
                     )}
-                    <div className="veh-user-bubble-text">{msg.text}</div>
+                    <div className="shilp-user-bubble-text">{msg.text}</div>
                     {msg.baseVersionId && (
-                      <div className="veh-user-bubble-meta">
-                        from <code>{msg.baseVersionId}</code>
+                      <div className="shilp-user-bubble-meta shilp-mono">
+                        from {msg.baseVersionId}
                       </div>
                     )}
                   </div>
@@ -763,29 +822,28 @@ export function AgentChatPanel() {
                 msg.usage.outputTokens !== undefined);
 
             return (
-              <div key={msg.id} className="veh-msg-row veh-msg-row--assistant">
-                <div className="veh-assistant-header">
-                  <span className="veh-assistant-avatar">
-                    <SparklesIcon size={11} />
-                  </span>
-                  <span className="veh-assistant-name">
+              <div key={msg.id} className="shilp-msg-row shilp-msg-row--assistant">
+                <div className="shilp-assistant-header">
+                  <span className="shilp-assistant-name">
                     {agentDisplayNameFor(msg.agent)}
                   </span>
                   {msg.model && (
-                    <span className="veh-assistant-model">{msg.model}</span>
+                    <span className="shilp-assistant-model shilp-mono">
+                      {msg.model}
+                    </span>
                   )}
                   {msg.status === "running" && (
-                    <span className="veh-status-dot veh-status-dot--accent">
+                    <span className="shilp-status-tag shilp-status-tag--running">
                       Running
                     </span>
                   )}
                   {msg.status === "stopped" && (
-                    <span className="veh-status-dot veh-status-dot--amber">
+                    <span className="shilp-status-tag shilp-status-tag--mark">
                       Stopped
                     </span>
                   )}
                   {msg.status === "error" && (
-                    <span className="veh-status-dot veh-status-dot--red">
+                    <span className="shilp-status-tag shilp-status-tag--danger">
                       Error
                     </span>
                   )}
@@ -794,14 +852,14 @@ export function AgentChatPanel() {
                 <AssistantActivityBlock msg={msg} />
 
                 {msg.text && msg.status !== "error" && (
-                  <div className="veh-assistant-body">
+                  <div className="shilp-assistant-body">
                     <MarkdownContent content={msg.text} />
                   </div>
                 )}
 
                 {msg.status === "error" && msg.text && (
                   <div
-                    className="veh-error-banner"
+                    className="shilp-error-banner"
                     style={{ marginTop: 6, marginBottom: 0 }}
                   >
                     {msg.text}
@@ -811,25 +869,50 @@ export function AgentChatPanel() {
                 {(hasUsage ||
                   (msg.committedVersionIds &&
                     msg.committedVersionIds.length > 0)) && (
-                  <div className="veh-assistant-footer">
+                  <div className="shilp-assistant-footer">
                     {msg.committedVersionIds &&
                       msg.committedVersionIds.length > 0 && (
-                        <div className="veh-committed-chips">
-                          {msg.committedVersionIds.map((vid) => (
-                            <button
-                              key={vid}
-                              type="button"
-                              className="veh-committed-chip"
-                              onClick={() => void handleCheckoutCommitted(vid)}
-                            >
-                              <FilmIcon size={11} />
-                              <span>Preview {vid}</span>
-                            </button>
-                          ))}
+                        <div className="shilp-committed-chips">
+                          {msg.committedVersionIds.map((vid) => {
+                            const isHead = vid === headId;
+                            return (
+                              <span key={vid} className="shilp-committed-group">
+                                <button
+                                  type="button"
+                                  className="shilp-committed-chip"
+                                  disabled={isHead}
+                                  onClick={() =>
+                                    void requestCheckoutVersion(vid)
+                                  }
+                                  title={
+                                    isHead
+                                      ? `${vid} is the active HEAD`
+                                      : `Check out ${vid} as active HEAD`
+                                  }
+                                >
+                                  <FilmIcon size={11} />
+                                  <span>
+                                    {isHead ? `${vid} (HEAD)` : `Check out ${vid}`}
+                                  </span>
+                                </button>
+                                {headId && !isHead && (
+                                  <button
+                                    type="button"
+                                    className="shilp-committed-compare"
+                                    onClick={() => openCompare(vid, headId)}
+                                    title={`Compare ${vid} against ${headId}`}
+                                    aria-label={`Compare ${vid} against ${headId}`}
+                                  >
+                                    <ColumnsIcon size={11} />
+                                  </button>
+                                )}
+                              </span>
+                            );
+                          })}
                         </div>
                       )}
                     {hasUsage && msg.usage && (
-                      <span className="veh-usage-pill">
+                      <span className="shilp-usage-pill shilp-mono">
                         {formatCompactTokens(msg.usage.inputTokens ?? 0)} in ·{" "}
                         {formatCompactTokens(msg.usage.outputTokens ?? 0)} out
                       </span>
@@ -840,28 +923,55 @@ export function AgentChatPanel() {
             );
           })
         )}
-        <div ref={listEndRef} />
+
+        {showJumpLatest && (
+          <button
+            type="button"
+            className="shilp-jump-latest"
+            onClick={() => {
+              const el = scrollListRef.current;
+              if (el) {
+                el.scrollTop = el.scrollHeight;
+              }
+              nearBottomRef.current = true;
+              setShowJumpLatest(false);
+            }}
+          >
+            Jump to latest ↓
+          </button>
+        )}
       </div>
 
-      <div className="veh-composer-wrap">
+      {/* Inset Composer */}
+      <div className="shilp-composer-wrap">
+        {panelError && (
+          <div className="shilp-error-banner" style={{ marginBottom: 8 }}>
+            {panelError}
+          </div>
+        )}
+
         <div
-          className={`veh-composer-box ${dragOverComposer ? "veh-composer-box--drop" : ""}`}
+          className={`shilp-composer-box ${dragOverComposer ? "shilp-composer-box--drop" : ""}`}
         >
           {pendingAttachments.length > 0 && (
-            <div className="veh-composer-attachments">
+            <div className="shilp-composer-attachments">
               {pendingAttachments.map((att, idx) => (
-                <span key={`${att.relativePath}-${idx}`} className="veh-attach-chip">
+                <span
+                  key={`${att.relativePath}-${idx}`}
+                  className="shilp-attach-chip"
+                >
                   <PaperclipIcon size={10} />
                   <span>{att.fileName}</span>
                   <button
                     type="button"
-                    className="veh-pill-close"
+                    className="shilp-chip-clear"
                     onClick={() =>
                       setPendingAttachments((prev) =>
                         prev.filter((_, i) => i !== idx),
                       )
                     }
-                    title="Detach from message"
+                    title="Detach from message (file remains in workspace)"
+                    aria-label={`Detach ${att.fileName}`}
                   >
                     ×
                   </button>
@@ -872,20 +982,24 @@ export function AgentChatPanel() {
 
           <textarea
             ref={textareaRef}
-            className="veh-composer-input"
+            className="shilp-composer-input"
             rows={1}
             placeholder={
               dragOverComposer
-                ? "Drop videos, images, or audio to attach…"
-                : state.isEmpty
-                  ? `Attach source videos or ask ${activeAgentLabel} to start…`
-                  : `Ask ${activeAgentLabel} to edit this video…`
+                ? "Drop media to import & attach…"
+                : `Ask ${activeAgentLabel} to edit…`
             }
             value={prompt}
             disabled={isAgentRunning || isOtherJobRunning}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.repeat) return;
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                void handleSend();
+                return;
+              }
+              if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void handleSend();
               }
@@ -893,9 +1007,9 @@ export function AgentChatPanel() {
           />
 
           {isCustomAcp && (
-            <div className="veh-composer-extra">
+            <div className="shilp-composer-extra">
               <input
-                className="veh-input veh-input--compact"
+                className="shilp-input shilp-input--compact"
                 style={{ width: "100%" }}
                 placeholder="ACP command (e.g. my-agent --acp)"
                 value={customAcpCommand}
@@ -906,11 +1020,11 @@ export function AgentChatPanel() {
           )}
 
           {showModelInput && (
-            <div className="veh-composer-extra">
+            <div className="shilp-composer-extra">
               <input
-                className="veh-input veh-input--compact"
+                className="shilp-input shilp-input--compact"
                 style={{ width: "100%" }}
-                placeholder="Model override (leave blank for agent default)"
+                placeholder="Model override (blank = agent default)"
                 value={model}
                 disabled={isAgentRunning}
                 onChange={(e) => setModel(e.target.value)}
@@ -918,14 +1032,15 @@ export function AgentChatPanel() {
             </div>
           )}
 
-          <div className="veh-composer-footer">
-            <div className="veh-composer-controls">
+          <div className="shilp-composer-footer">
+            <div className="shilp-composer-controls">
               <button
                 type="button"
-                className="veh-icon-btn"
+                className="shilp-icon-btn"
                 disabled={isAgentRunning || uploadingFiles}
                 onClick={() => attachInputRef.current?.click()}
-                title="Attach video, image, or audio files"
+                title="Import & attach media"
+                aria-label="Import and attach media"
               >
                 {uploadingFiles ? (
                   <SpinnerIcon size={12} />
@@ -934,10 +1049,10 @@ export function AgentChatPanel() {
                 )}
               </button>
 
-              <div className="veh-agent-picker" ref={pickerRef}>
+              <div className="shilp-popover-anchor" ref={pickerRef}>
                 <button
                   type="button"
-                  className="veh-agent-trigger"
+                  className="shilp-agent-trigger"
                   aria-label="Coding Agent"
                   aria-haspopup="listbox"
                   aria-expanded={agentMenuOpen}
@@ -945,30 +1060,27 @@ export function AgentChatPanel() {
                   onClick={() => setAgentMenuOpen((v) => !v)}
                 >
                   <span
-                    className={`veh-agent-dot ${selectedMeta?.available || isCustomAcp ? "veh-agent-dot--ready" : ""}`}
+                    className={`shilp-agent-dot ${selectedMeta?.available || isCustomAcp ? "shilp-agent-dot--ready" : ""}`}
                   />
-                  <span className="veh-agent-trigger-label">
+                  <span className="shilp-agent-trigger-label">
                     {isCustomAcp
                       ? trimmedCustom
                         ? `ACP: ${trimmedCustom}`
                         : "Custom ACP"
                       : (selectedMeta?.displayName ?? selectedOption)}
                   </span>
-                  <ChevronDownIcon
-                    size={11}
-                    style={{ opacity: 0.65, flexShrink: 0 }}
-                  />
+                  <ChevronDownIcon size={11} className="shilp-trigger-caret" />
                 </button>
 
                 {agentMenuOpen && (
                   <div
-                    className="veh-agent-menu"
+                    className="shilp-menu shilp-agent-menu"
                     role="listbox"
                     aria-label="Choose coding agent"
                   >
                     {readyAgents.length > 0 && (
                       <>
-                        <div className="veh-agent-section">
+                        <div className="shilp-menu-section">
                           Installed ({readyAgents.length})
                         </div>
                         {readyAgents.map((a) => {
@@ -979,17 +1091,17 @@ export function AgentChatPanel() {
                               type="button"
                               role="option"
                               aria-selected={isSelected}
-                              className={`veh-agent-option ${isSelected ? "veh-agent-option--active" : ""}`}
+                              className={`shilp-menu-item ${isSelected ? "shilp-menu-item--active" : ""}`}
                               onClick={() => {
                                 setSelectedOption(a.name);
                                 setAgentMenuOpen(false);
                               }}
                             >
-                              <span className="veh-agent-dot veh-agent-dot--ready" />
-                              <span className="veh-agent-option-name">
+                              <span className="shilp-agent-dot shilp-agent-dot--ready" />
+                              <span className="shilp-agent-option-name">
                                 {a.displayName}
                               </span>
-                              <span className="veh-agent-option-badge">
+                              <span className="shilp-agent-option-badge shilp-mono">
                                 {a.transport}
                               </span>
                               {isSelected && <CheckIcon size={12} />}
@@ -1001,10 +1113,10 @@ export function AgentChatPanel() {
 
                     {missingAgents.length > 0 && (
                       <>
-                        <div className="veh-agent-divider" />
+                        <div className="shilp-menu-divider" />
                         <button
                           type="button"
-                          className="veh-agent-section-toggle"
+                          className="shilp-menu-section-toggle"
                           onClick={() => setShowUnavailableAgents((v) => !v)}
                         >
                           <span>Not on PATH ({missingAgents.length})</span>
@@ -1023,17 +1135,17 @@ export function AgentChatPanel() {
                                 type="button"
                                 role="option"
                                 aria-selected={isSelected}
-                                className={`veh-agent-option veh-agent-option--missing ${isSelected ? "veh-agent-option--active" : ""}`}
+                                className={`shilp-menu-item shilp-menu-item--muted ${isSelected ? "shilp-menu-item--active" : ""}`}
                                 onClick={() => {
                                   setSelectedOption(a.name);
                                   setAgentMenuOpen(false);
                                 }}
                               >
-                                <span className="veh-agent-dot" />
-                                <span className="veh-agent-option-name">
+                                <span className="shilp-agent-dot" />
+                                <span className="shilp-agent-option-name">
                                   {a.displayName}
                                 </span>
-                                <span className="veh-agent-option-badge">
+                                <span className="shilp-agent-option-badge shilp-mono">
                                   {a.binary}
                                 </span>
                               </button>
@@ -1042,19 +1154,19 @@ export function AgentChatPanel() {
                       </>
                     )}
 
-                    <div className="veh-agent-divider" />
+                    <div className="shilp-menu-divider" />
                     <button
                       type="button"
                       role="option"
                       aria-selected={isCustomAcp}
-                      className={`veh-agent-option ${isCustomAcp ? "veh-agent-option--active" : ""}`}
+                      className={`shilp-menu-item ${isCustomAcp ? "shilp-menu-item--active" : ""}`}
                       onClick={() => {
                         setSelectedOption(CUSTOM_ACP_VALUE);
                         setAgentMenuOpen(false);
                       }}
                     >
-                      <WrenchIcon size={12} style={{ opacity: 0.7 }} />
-                      <span className="veh-agent-option-name">
+                      <WrenchIcon size={12} className="shilp-muted" />
+                      <span className="shilp-agent-option-name">
                         Custom ACP command…
                       </span>
                       {isCustomAcp && <CheckIcon size={12} />}
@@ -1065,37 +1177,34 @@ export function AgentChatPanel() {
 
               <button
                 type="button"
-                className={`veh-composer-pill-btn ${showModelInput || model.trim() ? "veh-composer-pill-btn--active" : ""}`}
+                className={`shilp-model-btn ${showModelInput || model.trim() ? "shilp-model-btn--active" : ""}`}
                 disabled={isAgentRunning}
                 onClick={() => setShowModelInput((v) => !v)}
-                title="Override model for this agent"
+                title={model.trim() || "Override model"}
               >
                 {model.trim() ? model.trim() : "Model"}
               </button>
             </div>
 
-            <div className="veh-composer-actions">
-              <span className="veh-composer-hint">⌘↵</span>
+            <div className="shilp-composer-actions">
               {isAgentRunning ? (
                 <button
                   type="button"
-                  className="veh-send-btn veh-send-btn--stop"
+                  className="shilp-send-btn shilp-send-btn--stop"
                   onClick={() => void handleStop()}
                   title="Stop agent run"
+                  aria-label="Stop agent run"
                 >
-                  <StopIcon size={12} />
+                  <StopIcon size={11} />
                 </button>
               ) : (
                 <button
                   type="button"
-                  className="veh-send-btn"
-                  disabled={
-                    isOtherJobRunning ||
-                    !prompt.trim() ||
-                    (isCustomAcp && !trimmedCustom)
-                  }
+                  className="shilp-send-btn"
+                  disabled={!canSend}
                   onClick={() => void handleSend()}
-                  title="Send prompt"
+                  title="Send (Enter)"
+                  aria-label="Send prompt"
                 >
                   <SendIcon size={13} />
                 </button>

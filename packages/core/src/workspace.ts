@@ -38,7 +38,7 @@ export function resolveWorkspaceDir(
   const absVideo = path.resolve(videoPath);
   const dir = path.dirname(absVideo);
   const stem = path.basename(absVideo, path.extname(absVideo));
-  return path.join(dir, `${stem}.veh`);
+  return path.join(dir, `${stem}.shilp`);
 }
 
 export function workspacePaths(workspaceDir: string) {
@@ -69,6 +69,7 @@ export function workspacePaths(workspaceDir: string) {
     uploadAssetsDir: path.join(root, "assets", "uploads"),
     audioAssetsDir: path.join(root, "assets", "audio"),
     outputDir: path.join(root, "output"),
+    exportsDir: path.join(root, "exports"),
     currentOutputMp4: path.join(root, "output", "current.mp4"),
     defaultOutputMp4: path.join(root, "output", "rough-cut.mp4"),
     defaultReframedMp4: path.join(root, "output", "reframed.mp4"),
@@ -119,6 +120,7 @@ export async function ensureWorkspaceLayout(
     mkdir(paths.revisionsDir, { recursive: true }),
     mkdir(paths.cacheDir, { recursive: true }),
     mkdir(paths.outputDir, { recursive: true }),
+    mkdir(paths.exportsDir, { recursive: true }),
   ]);
   return paths;
 }

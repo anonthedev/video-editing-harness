@@ -6,12 +6,12 @@ Sources B-roll assets from stock libraries (Pixabay and Pexels), live webpage vi
 
 | Command | Behavior |
 | --- | --- |
-| `veh broll search "<query>" [--workspace <dir>] [--aspect source\|<w:h>] [--layout cutaway\|card\|split] [--provider auto\|pixabay\|pexels] [--kind video\|image] [--orientation any\|vertical\|horizontal] [--limit <n>] [--json]` | Searches the selected stock provider for B-roll videos or photos and prints candidate ids, dimensions, durations, tags, and download URLs. |
-| `veh broll download <url> --workspace <dir> [--name <filename>] [--json]` | Downloads a stock video or image URL into `<workspace>/assets/stock/`, probes its media metadata, and prints the saved local path and dimensions. |
-| `veh broll capture-web <url> --workspace <dir> [--mode video\|image] [--duration <sec>] [--scroll-px <px> \| --actions <json>] [--width <px>] [--height <px>] [--name <filename>] [--json]` | Opens an `http://` or `https://` URL in headless Chromium, records a timed interactive demo or smooth scrolling MP4 video (default), or saves a PNG screenshot into `<workspace>/assets/web/`, and prints the saved path, dimensions, and duration. |
-| `veh broll render-html <file> --workspace <dir> [--mode image\|video] [--duration <sec>] [--width <px>] [--height <px>] [--transparent] [--name <filename>] [--json]` | Renders a self-contained SVG or HTML/CSS/JS file offline in headless Chromium to a PNG image (default) or MP4 video strictly inside `<workspace>/assets/generated/`. |
-| `veh broll plan <workspace> [--json]` | Prints the current `broll.json` placements, time windows, layouts, and asset paths. |
-| `veh broll render <workspace> [--input <video>] [--out <file>] [--json]` | Composites all placements in `broll.json` onto the input video in a single FFmpeg pass without modifying source footage and prints output path, clip count, and duration. |
+| `shilp broll search "<query>" [--workspace <dir>] [--aspect source\|<w:h>] [--layout cutaway\|card\|split] [--provider auto\|pixabay\|pexels] [--kind video\|image] [--orientation any\|vertical\|horizontal] [--limit <n>] [--json]` | Searches the selected stock provider for B-roll videos or photos and prints candidate ids, dimensions, durations, tags, and download URLs. |
+| `shilp broll download <url> --workspace <dir> [--name <filename>] [--json]` | Downloads a stock video or image URL into `<workspace>/assets/stock/`, probes its media metadata, and prints the saved local path and dimensions. |
+| `shilp broll capture-web <url> --workspace <dir> [--mode video\|image] [--duration <sec>] [--scroll-px <px> \| --actions <json>] [--width <px>] [--height <px>] [--name <filename>] [--json]` | Opens an `http://` or `https://` URL in headless Chromium, records a timed interactive demo or smooth scrolling MP4 video (default), or saves a PNG screenshot into `<workspace>/assets/web/`, and prints the saved path, dimensions, and duration. |
+| `shilp broll render-html <file> --workspace <dir> [--mode image\|video] [--duration <sec>] [--width <px>] [--height <px>] [--transparent] [--name <filename>] [--json]` | Renders a self-contained SVG or HTML/CSS/JS file offline in headless Chromium to a PNG image (default) or MP4 video strictly inside `<workspace>/assets/generated/`. |
+| `shilp broll plan <workspace> [--json]` | Prints the current `broll.json` placements, time windows, layouts, and asset paths. |
+| `shilp broll render <workspace> [--input <video>] [--out <file>] [--json]` | Composites all placements in `broll.json` onto the input video in a single FFmpeg pass without modifying source footage and prints output path, clip count, and duration. |
 
 ## Defaults and workspace layout
 
@@ -40,7 +40,7 @@ Sources B-roll assets from stock libraries (Pixabay and Pexels), live webpage vi
 | --- | --- |
 | Stock search runs with `provider: "auto"` and `PIXABAY_API_KEY` is set | Queries the Pixabay API (videos or images), normalizes results with id, tags, dimensions, duration, preview URL, and best MP4/image download URL. |
 | Stock search runs with `provider: "pexels"` (or `auto` with only `PEXELS_API_KEY`) | Queries the Pexels API and returns the same normalized candidate schema. |
-| Stock search runs during `veh edit` or with a workspace | Matches the source frame by default. Set `aspect` to the final width:height ratio when reframing. Standalone search without a workspace or aspect keeps the existing orientation filter only. |
+| Stock search runs during `shilp edit` or with a workspace | Matches the source frame by default. Set `aspect` to the final width:height ratio when reframing. Standalone search without a workspace or aspect keeps the existing orientation filter only. |
 | Stock search has a target frame | For cutaways use the full frame and for splits use the B-roll half. Exclude unknown dimensions and matches requiring more than 5% crop to fill that area, then rank by visible fraction before applying the limit. Return fewer or zero results if necessary. Cards fit the asset and accept any ratio. |
 | Stock download runs for a URL | Validates `http://` or `https://` protocol, streams the file into `<workspace>/assets/stock/<sanitized-name>`, and probes its dimensions and duration. |
 | Webpage capture runs in `video` mode | Loads the URL in a fresh Chromium context and starts the recording after page readiness. Plays timed actions when supplied or smoothly scrolls by default. Encodes `durationSec` rounded up to a whole frame at `30` fps as H.264 MP4 in `<workspace>/assets/web/` and removes the temporary WebM. |
@@ -50,7 +50,7 @@ Sources B-roll assets from stock libraries (Pixabay and Pexels), live webpage vi
 
 ## Recording a narrated app interaction
 
-Preview the page with `capture_web_broll` in `image` mode or `veh broll capture-web <url> --workspace <dir> --mode image --json`. Use the returned `controls` to choose a unique CSS selector. Record with the same viewport and pass an `actions` array via MCP or `--actions` as JSON on the CLI.
+Preview the page with `capture_web_broll` in `image` mode or `shilp broll capture-web <url> --workspace <dir> --mode image --json`. Use the returned `controls` to choose a unique CSS selector. Record with the same viewport and pass an `actions` array via MCP or `--actions` as JSON on the CLI.
 
 ```json
 [

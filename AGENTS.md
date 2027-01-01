@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-`video-editing-harness` is a local-first short-form video editing harness designed to drive users' existing coding agent subscriptions (Claude Code, Codex, Cursor, Antigravity) over ACP / local CLIs.
+`shilp` is a local-first short-form video editing harness designed to drive users' existing coding agent subscriptions (Claude Code, Codex, Cursor, Antigravity) over ACP / local CLIs.
 
 ## Architectural Principles
 

@@ -10,7 +10,7 @@
 - Face detection engine: bundled local YuNet ONNX (`face_detection_yunet_2023mar.onnx` via `onnxruntime-node`, `4` fps default sampling, bounding box + 5 facial landmarks)
 - Web capture & code visuals engine: local headless Chromium via `playwright` (scrolling MP4 webpage recordings, PNG screenshots, and offline SVG/HTML asset rendering)
 - Motion graphics & kinetic captions engine: local `hyperframes` (`^0.10.81`, HTML/CSS/GSAP compositions, `lint`/`check`/`preview`/`render` CLI with MP4 and transparent ProRes 4444 alpha output)
-- Local web studio UI: React 19 + Vite + Hono loopback server (`127.0.0.1`) composing `@hyperframes/studio` (`0.10.81`, `dockview-react`, UI primitives), `@hyperframes/player` (`0.10.81`), and `@hyperframes/studio-server` (`0.10.81`)
+- Local web studio UI: React 19 + Vite + Hono loopback server (`127.0.0.1`) with a custom three-zone NLE workbench, `@hyperframes/player` (`0.10.81`), and `@hyperframes/studio-server` (`0.10.81`)
 - Stock B-roll providers: Pixabay REST API (`PIXABAY_API_KEY`) and Pexels REST API (`PEXELS_API_KEY`) loaded from `.env` or environment
 - Agent tool protocol: Model Context Protocol (`@modelcontextprotocol/sdk`) over stdio
 - Agent runtime adapters: local child processes over native CLIs (`codex`, `claude`, `cursor`, `amp`, `goose`) and Agent Client Protocol (ACP v1 over stdio JSON-RPC 2.0) for `opencode`, `antigravity` (`agy`), `gemini`, `copilot`, `kiro`, `droid`, `qwen`, `cline`, `kilo`, `vibe`, `auggie`, `kimi`, `junie`, `devin`, `pi`, and arbitrary `acp:<cmd>` agents
@@ -22,5 +22,5 @@
 - `packages/media`: `ffprobe`/`ffmpeg` wrappers, PCM extraction, Deepgram transcription client, and frame-accurate rough-cut renderer
 - `packages/mcp-server`: MCP stdio server exposing deterministic workspace, analysis, EDL, and render tools
 - `packages/agents`: pluggable coding agent adapter interface with native CLI (`codex`, `claude`, `cursor`, `amp`, `goose`) and ACP v1 (`opencode`, `antigravity`, `gemini`, `copilot`, `kiro`, `droid`, `qwen`, `cline`, `kilo`, `vibe`, `auggie`, `kimi`, `junie`, `devin`, `pi`, plus custom `acp:<cmd>`) adapters
-- `apps/cli`: `veh` command-line binary exposing deterministic subcommands, MCP server startup, `veh edit`, and `veh studio`
-- `apps/studio`: local web studio HTTP/SSE server and React 19 dockable browser UI built on `@hyperframes/studio` and `@hyperframes/player`
+- `apps/cli`: `shilp` command-line binary exposing deterministic subcommands, MCP server startup, `shilp edit`, and `shilp studio`
+- `apps/studio`: local web studio HTTP/SSE server and React 19 three-zone NLE browser UI integrating `@hyperframes/player`

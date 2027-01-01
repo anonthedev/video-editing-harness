@@ -1,20 +1,16 @@
 import type {
-  AudioEnhancePreset,
-  AudioEnhanceProvider,
   BrollCardPosition,
   BrollLayout,
   SourceClipRole,
-} from "@veh/core";
+} from "@shilp/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StudioAssetItem } from "../../shared/types.js";
 import { studioApi, type StockCandidateItem } from "../api.js";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  AudioWaveIcon,
   FilmIcon,
   GlobeIcon,
-  MusicIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
@@ -23,89 +19,88 @@ import {
   UploadIcon,
 } from "../components/Icons.js";
 import { useStudioStore } from "../store.js";
+import { formatShortDuration, formatTimecode } from "../timecode.js";
 
-type MediaSubTab = "sources" | "broll" | "audio";
-
-const AUDIO_PRESET_CARDS: Array<{
-  id: AudioEnhancePreset;
-  title: string;
-  badge: string;
-  summary: string;
-  removeBgVoices: boolean;
-  voiceGate: boolean;
-  vocalEq: boolean;
-}> = [
-  {
-    id: "isolate_voice",
-    title: "Isolate Voice",
-    badge: "BG removal",
-    summary: "Suppress background voices & room chatter (RNNoise + adaptive gate).",
-    removeBgVoices: true,
-    voiceGate: true,
-    vocalEq: true,
-  },
-  {
-    id: "clean_voice",
-    title: "Clean Voice",
-    badge: "Balanced",
-    summary: "Denoise room/fan hum, crisp vocal EQ, de-ess & -14 LUFS loudness.",
-    removeBgVoices: false,
-    voiceGate: true,
-    vocalEq: true,
-  },
-  {
-    id: "podcast_studio",
-    title: "Podcast Studio",
-    badge: "Broadcast",
-    summary: "Warm vocal body, tighter compression & broadcast-ready leveling.",
-    removeBgVoices: false,
-    voiceGate: true,
-    vocalEq: true,
-  },
-  {
-    id: "light_cleanup",
-    title: "Light Cleanup",
-    badge: "Natural",
-    summary: "Subtle high-pass rumble cut & gentle noise cleanup preserving room.",
-    removeBgVoices: false,
-    voiceGate: false,
-    vocalEq: false,
-  },
-];
-
-function fmtSec(ms: number | undefined): string {
-  if (!ms || ms <= 0) return "—";
-  return `${(ms / 1000).toFixed(1)}s`;
-}
+type MediaSubTab = "sources" | "broll";
 
 function findNonOverlappingSlot(
   desiredStartMs: number,
   desiredDurationMs: number,
   totalDurationMs: number,
   existing: Array<{ startMs: number; endMs: number }>,
-): { startMs: number; endMs: number } {
-  const maxEnd = Math.max(desiredStartMs + 500, totalDurationMs || desiredStartMs + desiredDurationMs);
-  let start = Math.max(0, Math.min(desiredStartMs, Math.max(0, maxEnd - 500)));
-  let end = Math.min(maxEnd, start + desiredDurationMs);
+): { startMs: number; endMs: number; shifted: boolean } | null {
+  const minClipMs = 500;
+  if (totalDurationMs < minClipMs) {
+    return null;
+  }
+  const dur = Math.max(minClipMs, Math.min(desiredDurationMs, totalDurationMs));
+  const initialStart = Math.max(
+    0,
+    Math.min(Math.round(desiredStartMs), Math.max(0, totalDurationMs - dur)),
+  );
 
   const sorted = [...existing].sort((a, b) => a.startMs - b.startMs);
+  const fits = (s: number, e: number): boolean =>
+    s >= 0 &&
+    e <= totalDurationMs &&
+    e - s >= minClipMs &&
+    sorted.every((p) => e <= p.startMs || s >= p.endMs);
+
+  // 1. Try desired position directly.
+  if (fits(initialStart, initialStart + dur)) {
+    return { startMs: initialStart, endMs: initialStart + dur, shifted: false };
+  }
+
+  // 2. Scan all open gaps inside [0, totalDurationMs], preferring the gap nearest initialStart.
+  const gaps: Array<{ start: number; end: number }> = [];
+  let cursor = 0;
   for (const p of sorted) {
-    if (start < p.endMs && end > p.startMs) {
-      start = p.endMs + 100;
-      end = Math.min(maxEnd, start + desiredDurationMs);
+    const gapStart = cursor;
+    const gapEnd = Math.min(totalDurationMs, p.startMs);
+    if (gapEnd - gapStart >= minClipMs) {
+      gaps.push({ start: gapStart, end: gapEnd });
+    }
+    cursor = Math.max(cursor, p.endMs + 100);
+  }
+  if (totalDurationMs - cursor >= minClipMs) {
+    gaps.push({ start: cursor, end: totalDurationMs });
+  }
+  if (gaps.length === 0) {
+    return null;
+  }
+
+  let best: { startMs: number; endMs: number; dist: number } | null = null;
+  for (const g of gaps) {
+    const clampedStart = Math.max(
+      g.start,
+      Math.min(initialStart, g.end - Math.min(dur, g.end - g.start)),
+    );
+    const clampedEnd = Math.min(g.end, clampedStart + dur);
+    if (clampedEnd - clampedStart < minClipMs) continue;
+    const dist = Math.abs(clampedStart - initialStart);
+    if (!best || dist < best.dist) {
+      best = {
+        startMs: Math.round(clampedStart),
+        endMs: Math.round(clampedEnd),
+        dist,
+      };
     }
   }
-  if (end <= start) {
-    end = start + 1000;
-  }
-  return { startMs: Math.round(start), endMs: Math.round(end) };
+  if (!best) return null;
+  return {
+    startMs: best.startMs,
+    endMs: best.endMs,
+    shifted: Math.abs(best.startMs - initialStart) > 50,
+  };
 }
 
 export function MediaBrollPanel() {
   const state = useStudioStore((s) => s.state);
   const playheadMs = useStudioStore((s) => s.playheadMs);
+  const previewMode = useStudioStore((s) => s.previewMode);
   const branchBaseVersionId = useStudioStore((s) => s.branchBaseVersionId);
   const setBranchBaseVersionId = useStudioStore((s) => s.setBranchBaseVersionId);
+  const setPreviewMode = useStudioStore((s) => s.setPreviewMode);
   const applyServerState = useStudioStore((s) => s.applyServerState);
   const setToast = useStudioStore((s) => s.setToast);
   const requestChatPrompt = useStudioStore((s) => s.requestChatPrompt);
@@ -114,11 +109,9 @@ export function MediaBrollPanel() {
   const [panelError, setPanelError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Drag-and-drop state
   const [sourceDragOver, setSourceDragOver] = useState(false);
   const [brollDragOver, setBrollDragOver] = useState(false);
 
-  // B-Roll search & sourcing state
   const [assetQuery, setAssetQuery] = useState("");
   const [assetCategory, setAssetCategory] = useState<string>("all");
   const [searchedAssets, setSearchedAssets] = useState<StudioAssetItem[] | null>(
@@ -133,32 +126,9 @@ export function MediaBrollPanel() {
   const [webUrl, setWebUrl] = useState("");
   const [webDuration, setWebDuration] = useState("5");
 
-  // Voice & Audio state
-  const [audioProvider, setAudioProvider] = useState<"elevenlabs" | "local">("elevenlabs");
-  const audioProviderInitRef = useRef(false);
-  const [audioPreset, setAudioPreset] = useState<AudioEnhancePreset>("isolate_voice");
-  const [removeBgVoices, setRemoveBgVoices] = useState(true);
-  const [voiceGate, setVoiceGate] = useState(true);
-  const [vocalEq, setVocalEq] = useState(true);
-  const [normalizeLoudness, setNormalizeLoudness] = useState(true);
-  const [selectedMusicPath, setSelectedMusicPath] = useState("");
-  const [musicVolumeDb, setMusicVolumeDb] = useState(-18);
-  const [musicDucking, setMusicDucking] = useState(true);
-
-  useEffect(() => {
-    if (state && !audioProviderInitRef.current) {
-      audioProviderInitRef.current = true;
-      setAudioProvider(
-        state.audioProviders?.elevenlabsAvailable ? "elevenlabs" : "local",
-      );
-    }
-  }, [state]);
-
   const sourceInputRef = useRef<HTMLInputElement | null>(null);
   const brollInputRef = useRef<HTMLInputElement | null>(null);
-  const musicInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Debounced SQLite media search when typing in B-Roll search bar.
   useEffect(() => {
     if (!state) return;
     const q = assetQuery.trim();
@@ -166,15 +136,15 @@ export function MediaBrollPanel() {
       setSearchedAssets(null);
       return;
     }
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       void studioApi
         .searchMediaAssets(q, assetCategory)
         .then((res) => setSearchedAssets(res.assets))
         .catch(() => {
-          // Fall back to client filter if offline.
+          // Offline fallback handled by local state.assets.
         });
     }, 150);
-    return () => clearTimeout(timer);
+    return () => window.clearTimeout(timer);
   }, [assetQuery, assetCategory, state?.updatedAt]);
 
   const brollAssets = useMemo(() => {
@@ -182,33 +152,30 @@ export function MediaBrollPanel() {
     return base.filter((a) => a.kind !== "audio" && a.category !== "audio");
   }, [searchedAssets, state?.assets]);
 
-  const audioAssets = useMemo(() => {
-    return (state?.assets ?? []).filter(
-      (a) => a.category === "audio" || a.kind === "audio",
-    );
-  }, [state?.assets]);
-
   if (!state) {
     return (
-      <div className="veh-panel">
-        <div className="veh-empty">Loading Media &amp; Audio…</div>
+      <div className="shilp-panel">
+        <div className="shilp-empty">Loading media…</div>
       </div>
     );
   }
 
   const isDisabled = busy || Boolean(state.activeJob);
   const videoSources = state.sources.clips.filter((c) => c.kind === "video");
+  const arollSources = videoSources.filter((c) => c.role === "aroll");
+  const assembleCount =
+    arollSources.length > 0 ? arollSources.length : videoSources.length;
+  const willReplaceV0 = state.versionNodes.length <= 1;
   const placements = state.broll?.placements ?? [];
   const activeDurationMs =
     state.activeVersion?.metadata.durationMs ??
     state.manifest?.metadata.durationMs ??
     10_000;
-
-  // --- Source clip handlers ---
+  const headId = state.activeVersion?.id ?? "v0";
 
   const handleUploadFiles = async (
     fileList: FileList | File[],
-    target: "source" | "broll" | "audio",
+    target: "source" | "broll",
   ) => {
     const files = Array.from(fileList);
     if (files.length === 0) return;
@@ -220,12 +187,9 @@ export function MediaBrollPanel() {
         threadId: state.activeThreadId,
       });
       applyServerState(res.state);
-      if (target === "audio" && res.uploaded[0]) {
-        setSelectedMusicPath(res.uploaded[0].relativePath);
-      }
       setToast({
         kind: "success",
-        text: `Uploaded ${res.uploaded.length} file${res.uploaded.length === 1 ? "" : "s"}.`,
+        text: `Added ${res.uploaded.length} file${res.uploaded.length === 1 ? "" : "s"}.`,
       });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -301,11 +265,10 @@ export function MediaBrollPanel() {
     setPanelError(null);
     setBusy(true);
     try {
-      const arollIds = state.sources.clips
-        .filter((c) => c.kind === "video" && c.role === "aroll")
-        .map((c) => c.id);
       const idsToUse =
-        arollIds.length > 0 ? arollIds : videoSources.map((c) => c.id);
+        arollSources.length > 0
+          ? arollSources.map((c) => c.id)
+          : videoSources.map((c) => c.id);
       const res = await studioApi.assembleClips({ clipIds: idsToUse });
       applyServerState(res.state, { preferCommitted: true });
       setToast({
@@ -318,8 +281,6 @@ export function MediaBrollPanel() {
       setBusy(false);
     }
   };
-
-  // --- B-Roll handlers ---
 
   const handleStockSearch = async () => {
     if (!stockQuery.trim()) return;
@@ -393,12 +354,23 @@ export function MediaBrollPanel() {
         3500,
         asset.durationMs && asset.durationMs > 500 ? asset.durationMs : 3000,
       );
+      const targetPlayheadMs =
+        previewMode === "committed"
+          ? playheadMs
+          : Math.min(playheadMs, Math.max(0, activeDurationMs - 500));
       const slot = findNonOverlappingSlot(
-        playheadMs,
+        targetPlayheadMs,
         desiredDur,
         activeDurationMs,
         placements,
       );
+      if (!slot) {
+        setPanelError(
+          `No non-overlapping room left on ${headId} (${formatShortDuration(activeDurationMs)}). Remove or shorten an existing placement.`,
+        );
+        setBusy(false);
+        return;
+      }
       const res = await studioApi.applyBrollOps(
         [
           {
@@ -416,7 +388,9 @@ export function MediaBrollPanel() {
       applyServerState(res.state);
       setToast({
         kind: "success",
-        text: `Placed ${asset.fileName} at ${(slot.startMs / 1000).toFixed(1)}s.`,
+        text: slot.shifted
+          ? `Placed ${asset.fileName} on ${headId} at ${formatTimecode(slot.startMs)} (shifted to avoid overlap).`
+          : `Placed ${asset.fileName} on ${headId} at ${formatTimecode(slot.startMs)}.`,
       });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -471,62 +445,7 @@ export function MediaBrollPanel() {
       setBranchBaseVersionId(null);
       setToast({
         kind: "success",
-        text: `Rendered B-roll -> ${res.state.activeVersion?.id ?? "new version"}.`,
-      });
-    } catch (err) {
-      setPanelError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // --- Audio handlers ---
-
-  const handleSelectAudioPreset = (presetId: AudioEnhancePreset) => {
-    setAudioPreset(presetId);
-    const meta = AUDIO_PRESET_CARDS.find((p) => p.id === presetId);
-    if (meta) {
-      setRemoveBgVoices(meta.removeBgVoices);
-      setVoiceGate(meta.voiceGate);
-      setVocalEq(meta.vocalEq);
-    }
-  };
-
-  const handleEnhanceAudio = async () => {
-    if (state.isEmpty) {
-      setPanelError("Add a source video before running voice enhancement.");
-      return;
-    }
-    setPanelError(null);
-    setBusy(true);
-    try {
-      const providerChoice: AudioEnhanceProvider = audioProvider;
-      const res = await studioApi.enhanceAudio({
-        provider: providerChoice,
-        preset: audioPreset,
-        settings:
-          audioProvider === "elevenlabs"
-            ? { normalizeLoudness }
-            : {
-                removeBackgroundVoices: removeBgVoices,
-                voiceGate,
-                deess: vocalEq,
-                vocalEq,
-                normalizeLoudness,
-              },
-        musicPath: selectedMusicPath || undefined,
-        musicVolumeDb: selectedMusicPath ? musicVolumeDb : undefined,
-        musicDucking: selectedMusicPath ? musicDucking : undefined,
-        baseVersionId: branchBaseVersionId ?? undefined,
-      });
-      applyServerState(res.state, { preferCommitted: true });
-      setBranchBaseVersionId(null);
-      setToast({
-        kind: "success",
-        text:
-          res.result.providerUsed === "elevenlabs"
-            ? `ElevenLabs Voice Isolation committed -> ${res.result.versionId ?? "ready"}.`
-            : `Enhanced audio (${res.result.preset}) -> ${res.result.versionId ?? "ready"}.`,
+        text: `Rendered B-roll → ${res.state.activeVersion?.id ?? "new version"}.`,
       });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -536,8 +455,7 @@ export function MediaBrollPanel() {
   };
 
   return (
-    <div className="veh-panel">
-      {/* Shared hidden file inputs */}
+    <div className="shilp-panel">
       <input
         ref={sourceInputRef}
         type="file"
@@ -564,27 +482,15 @@ export function MediaBrollPanel() {
           }
         }}
       />
-      <input
-        ref={musicInputRef}
-        type="file"
-        accept="audio/*"
-        style={{ display: "none" }}
-        onChange={(e) => {
-          if (e.target.files?.length) {
-            void handleUploadFiles(e.target.files, "audio");
-            e.target.value = "";
-          }
-        }}
-      />
 
-      {/* Sub-navigation toolbar */}
-      <div className="veh-panel-toolbar">
-        <div className="veh-segmented" role="tablist" aria-label="Media & Audio sections">
+      {/* 36px Clean Header */}
+      <div className="shilp-drawer-header">
+        <div className="shilp-segmented" role="tablist" aria-label="Media sections">
           <button
             type="button"
             role="tab"
             aria-selected={tab === "sources"}
-            className={`veh-seg-btn ${tab === "sources" ? "veh-seg-btn--active" : ""}`}
+            className={`shilp-seg-btn ${tab === "sources" ? "shilp-seg-btn--active" : ""}`}
             onClick={() => setTab("sources")}
           >
             Sources ({state.sources.clips.length})
@@ -593,160 +499,84 @@ export function MediaBrollPanel() {
             type="button"
             role="tab"
             aria-selected={tab === "broll"}
-            className={`veh-seg-btn ${tab === "broll" ? "veh-seg-btn--active" : ""}`}
+            className={`shilp-seg-btn ${tab === "broll" ? "shilp-seg-btn--active" : ""}`}
             onClick={() => setTab("broll")}
           >
             B-Roll{placements.length > 0 ? ` (${placements.length})` : ""}
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "audio"}
-            className={`veh-seg-btn ${tab === "audio" ? "veh-seg-btn--active" : ""}`}
-            onClick={() => setTab("audio")}
-          >
-            Voice &amp; Audio
-          </button>
         </div>
 
-        <div className="veh-spacer" />
+        <div className="shilp-spacer" />
 
-        {tab === "sources" && (
+        {tab === "sources" ? (
           <>
             <button
               type="button"
-              className="veh-btn veh-btn--sm"
+              className="shilp-icon-btn"
               disabled={isDisabled}
               onClick={() => sourceInputRef.current?.click()}
+              title="Add source clips"
+              aria-label="Add source clips"
             >
-              <UploadIcon size={12} />
-              <span>Add clips</span>
+              <PlusIcon size={14} />
             </button>
             <button
               type="button"
-              className="veh-btn veh-btn--ghost veh-btn--sm"
+              className="shilp-icon-btn"
               disabled={isDisabled}
               onClick={() => void handleRescanSources()}
-              title="Rescan workspace sources/ folder for newly dropped videos"
+              title="Rescan sources/ folder"
+              aria-label="Rescan sources folder"
             >
-              <RefreshIcon size={12} />
-            </button>
-            <button
-              type="button"
-              className="veh-btn veh-btn--primary veh-btn--sm"
-              disabled={isDisabled || videoSources.length === 0}
-              onClick={() => void handleAssemble()}
-              title="Normalize & stitch ordered A-roll clips into one timeline"
-            >
-              <FilmIcon size={12} />
-              <span>Assemble ({videoSources.length})</span>
+              <RefreshIcon size={13} />
             </button>
           </>
-        )}
-
-        {tab === "broll" && (
+        ) : (
           <>
             <button
               type="button"
-              className={`veh-btn veh-btn--sm ${showStockDrawer ? "veh-btn--active" : ""}`}
+              className={`shilp-icon-btn ${showStockDrawer ? "shilp-icon-btn--active" : ""}`}
               onClick={() => {
                 setShowStockDrawer((v) => !v);
                 setShowWebDrawer(false);
               }}
+              title="Search stock B-roll"
+              aria-label="Search stock B-roll"
             >
-              <SearchIcon size={12} />
-              <span>Stock</span>
+              <SearchIcon size={13} />
             </button>
             <button
               type="button"
-              className={`veh-btn veh-btn--sm ${showWebDrawer ? "veh-btn--active" : ""}`}
+              className={`shilp-icon-btn ${showWebDrawer ? "shilp-icon-btn--active" : ""}`}
               onClick={() => {
                 setShowWebDrawer((v) => !v);
                 setShowStockDrawer(false);
               }}
+              title="Record webpage demo"
+              aria-label="Record webpage demo"
             >
-              <GlobeIcon size={12} />
-              <span>Web capture</span>
+              <GlobeIcon size={13} />
             </button>
             <button
               type="button"
-              className="veh-btn veh-btn--sm"
+              className="shilp-icon-btn"
               disabled={isDisabled}
               onClick={() => brollInputRef.current?.click()}
+              title="Upload B-roll files"
+              aria-label="Upload B-roll files"
             >
-              <UploadIcon size={12} />
-              <span>Upload</span>
-            </button>
-            {placements.length > 0 && (
-              <button
-                type="button"
-                className="veh-btn veh-btn--primary veh-btn--sm"
-                disabled={isDisabled || state.isEmpty}
-                onClick={() => void handleRenderBroll()}
-              >
-                <FilmIcon size={12} />
-                <span>Render B-Roll</span>
-              </button>
-            )}
-          </>
-        )}
-
-        {tab === "audio" && (
-          <>
-            <div className="veh-segmented" role="group" aria-label="Voice isolation engine">
-              <button
-                type="button"
-                className={`veh-seg-btn ${audioProvider === "elevenlabs" ? "veh-seg-btn--active" : ""}`}
-                onClick={() => setAudioProvider("elevenlabs")}
-                title="Studio-grade voice isolation via ElevenLabs API (removes background voices, chatter & room noise)"
-              >
-                <span
-                  className={`veh-agent-dot ${state.audioProviders?.elevenlabsAvailable ? "veh-agent-dot--ready" : ""}`}
-                  style={{ display: "inline-block", marginRight: 5 }}
-                />
-                ElevenLabs
-              </button>
-              <button
-                type="button"
-                className={`veh-seg-btn ${audioProvider === "local" ? "veh-seg-btn--active" : ""}`}
-                onClick={() => setAudioProvider("local")}
-                title="Offline local FFmpeg/RNNoise cleanup"
-              >
-                Local
-              </button>
-            </div>
-            <button
-              type="button"
-              className="veh-btn veh-btn--primary veh-btn--sm"
-              disabled={
-                isDisabled ||
-                state.isEmpty ||
-                (audioProvider === "elevenlabs" &&
-                  !state.audioProviders?.elevenlabsAvailable)
-              }
-              onClick={() => void handleEnhanceAudio()}
-              title={
-                audioProvider === "elevenlabs"
-                  ? "Isolate foreground speech with ElevenLabs Audio Isolation API + lossless video copy"
-                  : "Run offline FFmpeg/RNNoise cleanup + lossless video copy"
-              }
-            >
-              <AudioWaveIcon size={12} />
-              <span>
-                {audioProvider === "elevenlabs" ? "Isolate Voice" : "Enhance Audio"}
-              </span>
+              <UploadIcon size={13} />
             </button>
           </>
         )}
       </div>
 
-      <div className="veh-panel-body veh-media-body">
-        {panelError && <div className="veh-error-banner">{panelError}</div>}
+      <div className="shilp-panel-body shilp-drawer-scroll">
+        {panelError && <div className="shilp-error-banner">{panelError}</div>}
 
-        {/* ==================== SOURCES TAB ==================== */}
         {tab === "sources" && (
           <div
-            className={`veh-drop-region ${sourceDragOver ? "veh-drop-region--active" : ""}`}
+            className={`shilp-drop-region ${sourceDragOver ? "shilp-drop-region--active" : ""}`}
             onDragOver={(e) => {
               e.preventDefault();
               setSourceDragOver(true);
@@ -761,33 +591,31 @@ export function MediaBrollPanel() {
             }}
           >
             {state.sources.clips.length === 0 ? (
-              <div className="veh-media-empty-strip">
-                <UploadIcon size={16} />
+              <div className="shilp-empty">
+                <strong>No source clips</strong>
                 <span>
-                  Drag &amp; drop takes here, click <strong>Add clips</strong>, or
-                  copy videos into <code>sources/</code>
+                  Drop takes here, click <strong>+</strong>, or place videos in{" "}
+                  <code>sources/</code>.
                 </span>
               </div>
             ) : (
-              <div className="veh-clip-list">
+              <div className="shilp-hairline-list">
                 {state.sources.clips.map((clip, idx) => (
-                  <div key={clip.id} className="veh-clip-row">
-                    <span className="veh-clip-index veh-mono">
-                      {idx + 1}
-                    </span>
-                    <div className="veh-clip-info">
-                      <div className="veh-clip-name" title={clip.relativePath}>
+                  <div key={clip.id} className="shilp-list-row shilp-clip-row">
+                    <span className="shilp-clip-index shilp-mono">{idx + 1}</span>
+                    <div className="shilp-list-row-info">
+                      <div className="shilp-list-row-name" title={clip.relativePath}>
                         {clip.fileName}
                       </div>
-                      <div className="veh-clip-meta veh-mono">
-                        {clip.id} · {fmtSec(clip.durationMs)}
+                      <div className="shilp-list-row-meta shilp-mono">
+                        {clip.id} · {formatShortDuration(clip.durationMs)}
                         {clip.width && clip.height
                           ? ` · ${clip.width}×${clip.height}`
                           : ""}
                       </div>
                     </div>
                     <select
-                      className="veh-select veh-select--compact"
+                      className="shilp-select shilp-select--compact shilp-role-select"
                       aria-label={`Role for ${clip.fileName}`}
                       value={clip.role}
                       disabled={isDisabled}
@@ -803,33 +631,36 @@ export function MediaBrollPanel() {
                       <option value="screen">Screen</option>
                       <option value="audio">Audio</option>
                     </select>
-                    <div className="veh-clip-actions">
+                    <div className="shilp-row-hover-actions">
                       <button
                         type="button"
-                        className="veh-icon-btn"
+                        className="shilp-icon-btn"
                         disabled={isDisabled || idx === 0}
                         onClick={() => void handleMoveSource(idx, -1)}
-                        title="Move clip earlier"
+                        title="Move earlier"
+                        aria-label={`Move ${clip.fileName} earlier`}
                       >
                         <ArrowUpIcon size={11} />
                       </button>
                       <button
                         type="button"
-                        className="veh-icon-btn"
+                        className="shilp-icon-btn"
                         disabled={
                           isDisabled || idx === state.sources.clips.length - 1
                         }
                         onClick={() => void handleMoveSource(idx, 1)}
-                        title="Move clip later"
+                        title="Move later"
+                        aria-label={`Move ${clip.fileName} later`}
                       >
                         <ArrowDownIcon size={11} />
                       </button>
                       <button
                         type="button"
-                        className="veh-icon-btn veh-icon-btn--danger"
+                        className="shilp-icon-btn shilp-icon-btn--danger"
                         disabled={isDisabled}
                         onClick={() => void handleRemoveSource(clip.id)}
-                        title="Remove clip from project list"
+                        title="Remove from project list"
+                        aria-label={`Remove ${clip.fileName}`}
                       >
                         <TrashIcon size={11} />
                       </button>
@@ -841,10 +672,9 @@ export function MediaBrollPanel() {
           </div>
         )}
 
-        {/* ==================== B-ROLL & SEARCH TAB ==================== */}
         {tab === "broll" && (
           <div
-            className={`veh-drop-region ${brollDragOver ? "veh-drop-region--active" : ""}`}
+            className={`shilp-drop-region ${brollDragOver ? "shilp-drop-region--active" : ""}`}
             onDragOver={(e) => {
               e.preventDefault();
               setBrollDragOver(true);
@@ -858,24 +688,22 @@ export function MediaBrollPanel() {
               }
             }}
           >
-            {/* Stock search drawer */}
             {showStockDrawer && (
-              <div className="veh-inline-drawer">
-                <div className="veh-inline-drawer-row">
+              <div className="shilp-subcard">
+                <div className="shilp-inline-row">
                   <input
-                    className="veh-input"
+                    className="shilp-input"
                     style={{ flex: 1 }}
-                    placeholder="Search Pixabay / Pexels stock B-roll (e.g. coding laptop, chess board)…"
+                    placeholder="Search Pixabay / Pexels stock…"
                     value={stockQuery}
                     onChange={(e) => setStockQuery(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        void handleStockSearch();
-                      }
+                      if (e.key === "Enter") void handleStockSearch();
                     }}
                   />
                   <select
-                    className="veh-select veh-select--compact"
+                    className="shilp-select shilp-select--compact"
+                    aria-label="Stock media type"
                     value={stockKind}
                     onChange={(e) =>
                       setStockKind(e.target.value as "video" | "image")
@@ -886,43 +714,46 @@ export function MediaBrollPanel() {
                   </select>
                   <button
                     type="button"
-                    className="veh-btn veh-btn--primary veh-btn--sm"
+                    className="shilp-btn shilp-btn--sm"
                     disabled={stockSearching || !stockQuery.trim()}
                     onClick={() => void handleStockSearch()}
                   >
-                    {stockSearching ? "Searching…" : "Search"}
+                    {stockSearching ? "…" : "Search"}
                   </button>
                 </div>
 
                 {stockCandidates.length > 0 && (
-                  <div className="veh-stock-grid">
+                  <div className="shilp-stock-grid">
                     {stockCandidates.map((cand) => (
-                      <div key={`${cand.provider}-${cand.id}`} className="veh-stock-card">
+                      <div
+                        key={`${cand.provider}-${cand.id}`}
+                        className="shilp-stock-card"
+                      >
                         {cand.previewUrl && (
                           <img
-                            className="veh-stock-thumb"
+                            className="shilp-stock-thumb"
                             src={cand.previewUrl}
                             alt={cand.tags?.slice(0, 3).join(", ") || cand.id}
                             loading="lazy"
                           />
                         )}
-                        <div className="veh-stock-card-top">
-                          <span className="veh-pill">{cand.provider}</span>
-                          <span className="veh-mono veh-muted" style={{ fontSize: 10 }}>
+                        <div className="shilp-stock-card-meta shilp-mono">
+                          <span>{cand.provider}</span>
+                          <span>
                             {cand.width}×{cand.height}
                             {cand.durationSec ? ` · ${cand.durationSec}s` : ""}
                           </span>
                         </div>
-                        <div className="veh-stock-card-title">
+                        <div className="shilp-stock-card-title">
                           {cand.title || cand.tags?.slice(0, 3).join(", ") || cand.id}
                         </div>
                         <button
                           type="button"
-                          className="veh-btn veh-btn--xs veh-btn--primary"
+                          className="shilp-btn shilp-btn--xs"
                           disabled={isDisabled}
                           onClick={() => void handleDownloadStock(cand)}
                         >
-                          Download to bin
+                          Download
                         </button>
                       </div>
                     ))}
@@ -931,38 +762,36 @@ export function MediaBrollPanel() {
               </div>
             )}
 
-            {/* Web capture drawer */}
             {showWebDrawer && (
-              <div className="veh-inline-drawer">
-                <div className="veh-inline-drawer-row">
+              <div className="shilp-subcard">
+                <div className="shilp-inline-row">
                   <input
-                    className="veh-input"
+                    className="shilp-input"
                     style={{ flex: 1 }}
-                    placeholder="https://example.com (records interactive/scrolling demo)"
+                    placeholder="https://example.com"
                     value={webUrl}
                     onChange={(e) => setWebUrl(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        void handleCaptureWeb();
-                      }
+                      if (e.key === "Enter") void handleCaptureWeb();
                     }}
                   />
                   <input
-                    className="veh-input veh-input--compact"
-                    style={{ width: 58 }}
+                    className="shilp-input shilp-input--compact shilp-mono"
+                    style={{ width: 52 }}
                     type="number"
                     min={2}
                     max={20}
                     value={webDuration}
                     onChange={(e) => setWebDuration(e.target.value)}
-                    title="Recording duration in seconds"
+                    title="Duration (2–20s)"
+                    aria-label="Recording duration seconds"
                   />
-                  <span className="veh-muted" style={{ fontSize: 11 }}>
-                    sec
+                  <span className="shilp-muted" style={{ fontSize: 11 }}>
+                    s
                   </span>
                   <button
                     type="button"
-                    className="veh-btn veh-btn--primary veh-btn--sm"
+                    className="shilp-btn shilp-btn--sm"
                     disabled={isDisabled || !webUrl.trim()}
                     onClick={() => void handleCaptureWeb()}
                   >
@@ -972,81 +801,104 @@ export function MediaBrollPanel() {
               </div>
             )}
 
-            {/* Local bin search & category filters */}
-            <div className="veh-broll-search-bar">
-              <div className="veh-search-input-wrap">
-                <SearchIcon size={12} className="veh-search-icon" />
+            {/* Search + Category filter */}
+            <div className="shilp-inline-row">
+              <div className="shilp-search-wrap" style={{ flex: 1 }}>
+                <SearchIcon size={12} className="shilp-search-icon" />
                 <input
-                  className="veh-input veh-input--search"
-                  placeholder="Search workspace assets (filename, tag, category)…"
+                  className="shilp-input shilp-input--search"
+                  placeholder="Filter workspace assets…"
                   value={assetQuery}
                   onChange={(e) => setAssetQuery(e.target.value)}
                 />
               </div>
-              <div className="veh-filter-pills">
-                {(["all", "uploads", "stock", "web", "generated", "source"] as const).map(
-                  (cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`veh-pill-btn ${assetCategory === cat ? "veh-pill-btn--active" : ""}`}
-                      onClick={() => setAssetCategory(cat)}
-                    >
-                      {cat === "all" ? "All" : cat}
-                    </button>
-                  ),
-                )}
-              </div>
+              <select
+                className="shilp-select shilp-select--compact"
+                aria-label="Filter asset category"
+                value={assetCategory}
+                onChange={(e) => setAssetCategory(e.target.value)}
+              >
+                <option value="all">All</option>
+                <option value="uploads">Uploads</option>
+                <option value="stock">Stock</option>
+                <option value="web">Web</option>
+                <option value="generated">Generated</option>
+                <option value="source">Source</option>
+              </select>
             </div>
 
-            {/* Asset grid */}
-            {brollAssets.length === 0 ? (
-              <div className="veh-media-empty-strip">
-                <UploadIcon size={15} />
+            {previewMode !== "committed" && (
+              <div className="shilp-notice-banner" style={{ marginBottom: 0 }}>
                 <span>
-                  Drag &amp; drop B-roll videos or images here, or use{" "}
-                  <strong>Stock</strong> / <strong>Web capture</strong> above.
+                  B-roll timings target committed{" "}
+                  <strong className="shilp-mono">{headId}</strong>.
                 </span>
+                <button
+                  type="button"
+                  className="shilp-btn shilp-btn--xs"
+                  style={{ marginLeft: "auto" }}
+                  onClick={() => setPreviewMode("committed", true)}
+                >
+                  View {headId}
+                </button>
+              </div>
+            )}
+
+            {brollAssets.length === 0 ? (
+              <div className="shilp-empty-inline">
+                Drop B-roll videos or images here, or use Stock / Web capture
+                above.
               </div>
             ) : (
-              <div className="veh-asset-grid">
+              <div className="shilp-asset-grid">
                 {brollAssets.map((asset) => (
-                  <div key={asset.relativePath} className="veh-asset-card">
-                    <div className="veh-asset-card-head">
-                      <span className="veh-pill">{asset.category}</span>
-                      <span className="veh-mono veh-muted" style={{ fontSize: 10 }}>
-                        {asset.kind}
-                        {asset.durationMs ? ` · ${fmtSec(asset.durationMs)}` : ""}
+                  <div key={asset.relativePath} className="shilp-asset-card">
+                    {asset.kind === "image" && asset.url && (
+                      <img
+                        src={asset.url}
+                        alt={asset.fileName}
+                        className="shilp-asset-thumb"
+                        loading="lazy"
+                      />
+                    )}
+                    <div className="shilp-asset-card-head">
+                      <span className="shilp-chip">{asset.category}</span>
+                      <span className="shilp-mono shilp-muted" style={{ fontSize: 10.5 }}>
+                        {asset.durationMs
+                          ? formatShortDuration(asset.durationMs)
+                          : asset.kind}
                       </span>
                     </div>
-                    <div className="veh-asset-card-name" title={asset.relativePath}>
+                    <div
+                      className="shilp-asset-card-name"
+                      title={asset.relativePath}
+                    >
                       {asset.fileName}
                     </div>
-                    <div className="veh-asset-card-actions">
-                      <button
-                        type="button"
-                        className="veh-btn veh-btn--xs"
-                        disabled={isDisabled || state.isEmpty}
-                        onClick={() => void handlePlaceAssetAtPlayhead(asset)}
-                        title={`Place on timeline at ${(playheadMs / 1000).toFixed(1)}s`}
-                      >
-                        <PlusIcon size={10} />
-                        <span>Place @ {(playheadMs / 1000).toFixed(1)}s</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="shilp-btn shilp-btn--xs"
+                      disabled={isDisabled || state.isEmpty}
+                      onClick={() => void handlePlaceAssetAtPlayhead(asset)}
+                      title={`Place on ${headId} at ${formatTimecode(playheadMs)}`}
+                    >
+                      <PlusIcon size={10} />
+                      <span>Place @ {formatTimecode(playheadMs)}</span>
+                    </button>
                   </div>
                 ))}
               </div>
             )}
 
-            {/* Scheduled B-Roll placements */}
             {placements.length > 0 && (
-              <div className="veh-placements-section">
-                <div className="veh-section-micro-head">
-                  <span>Timeline B-Roll Placements ({placements.length})</span>
+              <div className="shilp-drawer-section">
+                <div className="shilp-section-row">
+                  <span className="shilp-section-label">
+                    Timeline Placements ({placements.length})
+                  </span>
                   <button
                     type="button"
-                    className="veh-pill-btn"
+                    className="shilp-btn shilp-btn--ghost shilp-btn--xs"
                     onClick={() =>
                       requestChatPrompt(
                         "Review my current B-roll placements, align them precisely to matching spoken phrases in the transcript, and render the B-roll pass.",
@@ -1057,19 +909,24 @@ export function MediaBrollPanel() {
                     <span>Align with Agent</span>
                   </button>
                 </div>
-                <div className="veh-clip-list">
+
+                <div className="shilp-hairline-list">
                   {placements.map((p) => (
-                    <div key={p.id} className="veh-clip-row">
-                      <span className="veh-mono veh-muted" style={{ fontSize: 10.5 }}>
+                    <div key={p.id} className="shilp-list-row">
+                      <span
+                        className="shilp-mono shilp-muted"
+                        style={{ fontSize: 11, flexShrink: 0 }}
+                      >
                         {(p.startMs / 1000).toFixed(1)}–{(p.endMs / 1000).toFixed(1)}s
                       </span>
-                      <div className="veh-clip-info">
-                        <div className="veh-clip-name" title={p.assetPath}>
+                      <div className="shilp-list-row-info">
+                        <div className="shilp-list-row-name" title={p.assetPath}>
                           {p.assetPath.split("/").pop()}
                         </div>
                       </div>
                       <select
-                        className="veh-select veh-select--compact"
+                        className="shilp-select shilp-select--compact"
+                        aria-label={`Layout for ${p.id}`}
                         value={p.layout}
                         disabled={isDisabled}
                         onChange={(e) =>
@@ -1084,7 +941,8 @@ export function MediaBrollPanel() {
                       </select>
                       {p.layout === "card" && (
                         <select
-                          className="veh-select veh-select--compact"
+                          className="shilp-select shilp-select--compact"
+                          aria-label={`Card position for ${p.id}`}
                           value={p.cardPosition}
                           disabled={isDisabled}
                           onChange={(e) =>
@@ -1100,10 +958,11 @@ export function MediaBrollPanel() {
                       )}
                       <button
                         type="button"
-                        className="veh-icon-btn veh-icon-btn--danger"
+                        className="shilp-icon-btn shilp-icon-btn--danger"
                         disabled={isDisabled}
                         onClick={() => void handleRemovePlacement(p.id)}
                         title="Remove placement"
+                        aria-label={`Remove ${p.id}`}
                       >
                         <TrashIcon size={11} />
                       </button>
@@ -1114,142 +973,45 @@ export function MediaBrollPanel() {
             )}
           </div>
         )}
-
-        {/* ==================== VOICE & AUDIO TAB ==================== */}
-        {tab === "audio" && (
-          <div className="veh-audio-panel-body">
-            {audioProvider === "elevenlabs" ? (
-              <div className="veh-el-audio-card">
-                <div className="veh-el-audio-head">
-                  <div className="veh-el-audio-title">
-                    <SparklesIcon size={13} style={{ color: "#93c5fd" }} />
-                    <strong>ElevenLabs Voice Isolation</strong>
-                    {state.audioProviders?.elevenlabsAvailable ? (
-                      <span className="veh-pill veh-pill--emerald">API ready</span>
-                    ) : (
-                      <span className="veh-pill veh-pill--amber">
-                        Set ELEVENLABS_API_KEY in .env
-                      </span>
-                    )}
-                  </div>
-                  <label className="veh-check-label">
-                    <input
-                      type="checkbox"
-                      checked={normalizeLoudness}
-                      onChange={(e) => setNormalizeLoudness(e.target.checked)}
-                    />
-                    <span>Normalize -14 LUFS</span>
-                  </label>
-                </div>
-                <p className="veh-el-audio-desc">
-                  Removes overlapping background voices, room chatter, reverb, and
-                  ambient noise via ElevenLabs Audio Isolation, then muxes cleanly
-                  back onto your video with lossless <code>-c:v copy</code>.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="veh-audio-preset-grid">
-                  {AUDIO_PRESET_CARDS.map((p) => {
-                    const selected = audioPreset === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className={`veh-hf-tpl-card ${selected ? "veh-hf-tpl-card--selected" : ""}`}
-                        onClick={() => handleSelectAudioPreset(p.id)}
-                      >
-                        <div className="veh-hf-tpl-top">
-                          <span className="veh-hf-tpl-title">{p.title}</span>
-                          <span className="veh-pill">{p.badge}</span>
-                        </div>
-                        <span className="veh-hf-tpl-desc">{p.summary}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="veh-audio-controls-row">
-                  <label className="veh-check-label">
-                    <input
-                      type="checkbox"
-                      checked={removeBgVoices}
-                      onChange={(e) => setRemoveBgVoices(e.target.checked)}
-                    />
-                    <span>BG voice removal (RNNoise)</span>
-                  </label>
-                  <label className="veh-check-label">
-                    <input
-                      type="checkbox"
-                      checked={voiceGate}
-                      onChange={(e) => setVoiceGate(e.target.checked)}
-                    />
-                    <span>Foreground voice gate</span>
-                  </label>
-                  <label className="veh-check-label">
-                    <input
-                      type="checkbox"
-                      checked={vocalEq}
-                      onChange={(e) => setVocalEq(e.target.checked)}
-                    />
-                    <span>De-ess &amp; vocal EQ</span>
-                  </label>
-                </div>
-              </>
-            )}
-
-            <div className="veh-audio-music-row">
-              <MusicIcon size={13} style={{ color: "var(--veh-text-muted)", flexShrink: 0 }} />
-              <select
-                className="veh-select"
-                style={{ minWidth: 160, flex: 1 }}
-                aria-label="Background music track"
-                value={selectedMusicPath}
-                onChange={(e) => setSelectedMusicPath(e.target.value)}
-              >
-                <option value="">No background music</option>
-                {audioAssets.map((a) => (
-                  <option key={a.relativePath} value={a.relativePath}>
-                    {a.fileName}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="veh-btn veh-btn--sm"
-                disabled={isDisabled}
-                onClick={() => musicInputRef.current?.click()}
-              >
-                <UploadIcon size={11} />
-                <span>Upload track</span>
-              </button>
-              {selectedMusicPath && (
-                <>
-                  <label className="veh-music-vol">
-                    <span className="veh-mono">{musicVolumeDb} dB</span>
-                    <input
-                      type="range"
-                      min={-30}
-                      max={-6}
-                      step={1}
-                      value={musicVolumeDb}
-                      onChange={(e) => setMusicVolumeDb(Number(e.target.value))}
-                    />
-                  </label>
-                  <label className="veh-check-label">
-                    <input
-                      type="checkbox"
-                      checked={musicDucking}
-                      onChange={(e) => setMusicDucking(e.target.checked)}
-                    />
-                    <span>Auto-duck</span>
-                  </label>
-                </>
-              )}
-            </div>
-          </div>
-        )}
       </div>
+
+      {/* Contextual Sticky Footer */}
+      {tab === "sources" && videoSources.length > 0 && (
+        <div className="shilp-drawer-footer">
+          <span className="shilp-muted" style={{ fontSize: 11.5 }}>
+            {willReplaceV0
+              ? "Updates v0 source"
+              : `Commits child of ${headId}`}
+          </span>
+          <button
+            type="button"
+            className="shilp-btn shilp-btn--sm"
+            disabled={isDisabled}
+            onClick={() => void handleAssemble()}
+            title="Normalize and stitch selected clips into one timeline"
+          >
+            <FilmIcon size={12} />
+            <span>Assemble ({assembleCount})</span>
+          </button>
+        </div>
+      )}
+
+      {tab === "broll" && placements.length > 0 && (
+        <div className="shilp-drawer-footer">
+          <span className="shilp-muted shilp-mono" style={{ fontSize: 11.5 }}>
+            Base: {branchBaseVersionId ?? headId}
+          </span>
+          <button
+            type="button"
+            className="shilp-btn shilp-btn--sm"
+            disabled={isDisabled || state.isEmpty}
+            onClick={() => void handleRenderBroll()}
+          >
+            <FilmIcon size={12} />
+            <span>Render B-Roll</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

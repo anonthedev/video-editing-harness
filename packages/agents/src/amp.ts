@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ensureWorkspaceLayout, workspacePaths } from "@veh/core";
+import { ensureWorkspaceLayout, workspacePaths } from "@shilp/core";
 import { parseClaudeJsonLine, type ParsedStreamJsonLine } from "./claude.js";
 import { spawnAgentProcess } from "./spawn.js";
 import {
@@ -40,7 +40,7 @@ export class AmpAdapter implements AgentAdapter {
 
   buildArgs(input: RunEditInput, prompt: string): string[] {
     const mcpInline = JSON.stringify({
-      veh: {
+      shilp: {
         command: input.mcpServerCommand,
         args: input.mcpServerArgs,
       },

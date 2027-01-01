@@ -18,13 +18,14 @@ import {
   type SourceClipEntry,
   type SourceClipRole,
   type SourceClipsDocument,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   assertFfmpegAvailable,
   computeSafeFfmpegThreads,
   probeVideoMetadata,
   runProcess,
 } from "./ffmpeg.js";
+import { runFfmpegEncodeWithFallback } from "./hwaccel.js";
 import { probeAssetFile } from "./stock.js";
 import {
   commitRenderedVersion,
@@ -615,38 +616,34 @@ export async function assembleClips(
 
   const stagedPath = createStagingOutputPath(ws, "assembly");
   const safeThreads = computeSafeFfmpegThreads();
-  const ffmpegArgs: string[] = ["-nostdin", "-y", "-v", "error"];
+  const baseFfmpegArgs: string[] = ["-nostdin", "-y", "-v", "error"];
   for (const clip of selectedClips) {
-    ffmpegArgs.push("-i", clip.absolutePath);
+    baseFfmpegArgs.push("-i", clip.absolutePath);
   }
-  ffmpegArgs.push(
+  baseFfmpegArgs.push(
     "-filter_complex_script",
     path.resolve(filterScriptPath),
     "-map",
     built.videoOutLabel,
     "-map",
     built.audioOutLabel,
-    "-c:v",
-    "libx264",
-    "-threads",
-    String(safeThreads),
-    "-preset",
-    "fast",
-    "-crf",
-    "18",
-    "-pix_fmt",
-    "yuv420p",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
-    "-movflags",
-    "+faststart",
-    stagedPath,
   );
 
   try {
-    await runProcess("ffmpeg", ffmpegArgs);
+    await runFfmpegEncodeWithFallback({
+      threads: safeThreads,
+      buildArgs: (encSpec) => [
+        ...baseFfmpegArgs,
+        ...encSpec.videoArgs,
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        stagedPath,
+      ],
+    });
   } catch (err) {
     await rm(stagedPath, { force: true }).catch(() => {});
     throw err;

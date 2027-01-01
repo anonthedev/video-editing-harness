@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyEdlOps, writeEdl } from "@veh/core";
+import { applyEdlOps, writeEdl } from "@shilp/core";
 import {
   analyzeVideo,
   probeMedia,
@@ -22,7 +22,7 @@ afterEach(async () => {
 
 describe("deterministic end-to-end rough-cut render", () => {
   it("analyzes a synthetic MP4, drops a filler + long pause, and renders a shortened synchronized MP4", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "veh-e2e-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "shilp-e2e-"));
     tempDirs.push(dir);
     const inputMp4 = path.join(dir, "talking.mp4");
 

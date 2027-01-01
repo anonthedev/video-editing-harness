@@ -24,7 +24,7 @@ function sampleManifest(): ProjectManifest {
     createdAt: "2026-12-29T00:00:00.000Z",
     updatedAt: "2026-12-29T00:00:00.000Z",
     sourcePath: "/tmp/input.mp4",
-    workspaceDir: "/tmp/input.veh",
+    workspaceDir: "/tmp/input.shilp",
     metadata: {
       sourcePath: "/tmp/input.mp4",
       durationMs: 30000,

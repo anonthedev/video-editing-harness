@@ -1,5 +1,5 @@
 {
-  "name": "@veh/media",
+  "name": "@shilp/media",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@veh/core": "workspace:*",
+    "@shilp/core": "workspace:*",
     "avr-vad": "^1.0.10",
     "hyperframes": "^0.10.81",
     "playwright": "^1.66.1"

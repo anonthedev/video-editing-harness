@@ -1,12 +1,12 @@
 # 06 Local Web Studio UI
 
-Provides a local-first browser studio launched from the CLI for a single workspace, combining a dockable layout built on HyperFrames Studio components and the embeddable HyperFrames player with workspace-native panels for preview playback (including instant client-side skip-playback for unrendered EDL edits), visual version-tree management, interactive word-level transcript editing, HyperFrames composition authoring, and conversational agent chat (`codex` or `claude`). Leaves rough-cut FFmpeg compilation (feature 01), YuNet face tracking and reframing algorithms (feature 02), stock search and Playwright web/HTML asset capture pipelines (feature 03), version-tree storage semantics (feature 04), and HyperFrames CLI rendering and checkout rules (feature 05) unchanged as the underlying engine. Depends on features 01, 02, 03, 04, and 05 for workspace state, media pipelines, version tree, HyperFrames compositions, MCP tools, and local coding agent adapters.
+Provides a local-first browser studio launched from the CLI for a single workspace, combining a calm three-zone NLE workbench (44px tool rail with single-focus resizable left drawer, full-height center cinema monitor with unified transport, and collapsible right Agent Chat drawer) and the embeddable HyperFrames player with workspace-native tools for preview playback (including instant client-side skip-playback for unrendered EDL edits), visual version-tree management, interactive word-level transcript editing, HyperFrames composition authoring, and conversational agent chat (`codex`, `claude`, or ACP agents). Leaves rough-cut FFmpeg compilation (feature 01), YuNet face tracking and reframing algorithms (feature 02), stock search and Playwright web/HTML asset capture pipelines (feature 03), version-tree storage semantics (feature 04), and HyperFrames CLI rendering and checkout rules (feature 05) unchanged as the underlying engine. Depends on features 01, 02, 03, 04, and 05 for workspace state, media pipelines, version tree, HyperFrames compositions, MCP tools, and local coding agent adapters.
 
 ## CLI command
 
 | Command | Behavior |
 | --- | --- |
-| `veh studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent codex\|claude] [--model <model>]` | Lazily initializes workspace metadata if `<video-or-workspace>` is a raw video file without running transcription upfront, starts the local studio HTTP server bound strictly to `127.0.0.1` on port `4173` (or `--port`), opens `http://127.0.0.1:<port>` in the default browser unless `--no-open` is passed, prints the local URL, and stays running until interrupted. |
+| `shilp studio <video-or-workspace> [--workspace <dir>] [--port <n>] [--no-open] [--agent codex\|claude] [--model <model>]` | Lazily initializes workspace metadata if `<video-or-workspace>` is a raw video file without running transcription upfront, starts the local studio HTTP server bound strictly to `127.0.0.1` on port `4173` (or `--port`), opens `http://127.0.0.1:<port>` in the default browser unless `--no-open` is passed, prints the local URL, and stays running until interrupted. |
 
 ## Defaults and workspace behavior
 
@@ -15,9 +15,9 @@ Provides a local-first browser studio launched from the CLI for a single workspa
 | Bind host | `127.0.0.1` (loopback only; never binds to `0.0.0.0` or external interfaces) |
 | Default port | `4173` (overridable via `--port <n>`) |
 | Auto-open browser | Enabled by default (`--no-open` suppresses opening a browser tab) |
-| Workspace scope | Single workspace per `veh studio` process |
+| Workspace scope | Single workspace per `shilp studio` process |
 | Default agent in chat panel | `codex` (overridable via `--agent codex\|claude` or the in-panel agent selector) |
-| Dockable layout panels | Five panels: **Preview**, **Version Tree**, **Transcript & EDL**, **Agent Chat**, and **HyperFrames** |
+| Studio workbench zones | Three-zone resizable studio layout: left tool rail and single-focus drawer (**Script**, **Media**, **Audio**, **Motion**, **History**), full-height center **Monitor** with unified transport, and collapsible right **Agent Chat** drawer |
 | Default preview mode | **HyperFrames live** when a composition is actively selected in the **HyperFrames** panel; **Draft EDL** when working `edl.json` differs from the active version's committed EDL; **Committed version** (`output/current.mp4`) otherwise |
 | Safe-zone overlay margins | Top `14%`, bottom `20%`, right `15%`, left `4%` (`9:16` framing guides matching feature 02) |
 | Concurrent workspace mutations | Serialized to one active render, analysis, face-tracking, or agent job at a time |
@@ -52,7 +52,7 @@ Provides a local-first browser studio launched from the CLI for a single workspa
 | Condition | Result |
 | --- | --- |
 | Workspace has no `transcript.json` yet | Displays **Transcript not generated yet** with an **Analyze video** button that runs feature 01 analysis and populates the transcript and initial keep-all EDL. |
-| Workspace has `transcript.json` and `edl.json` | Displays the word-indexed transcript with visual badges for `[filler]` tokens, `[breath]` gaps, and long pauses, highlights the word at the active playhead, and lets clicking any word seek the preview player (and toggle dropped/kept status). |
+| Workspace has `transcript.json` and `edl.json` | Displays the word-indexed transcript as continuous prose with subtle inline marks for `[filler]` tokens, `[breath]` gaps, and long pauses, highlights the word at the active playhead, defaults to **Seek** mode (click seeks and selects, `Delete` cuts or restores selection, double-click toggles word), and provides an explicit **Seek / Cut** switch (`C` shortcut) for one-click toggle rough cutting. |
 | User clicks a word, selects a word range, or clicks **Drop fillers** or **Trim pauses** | Applies the corresponding structured EDL operation to `edl.json`, saves a revision snapshot (matching feature 01), updates the draft duration and cut count, and switches or refreshes **Draft EDL** skip-playback immediately without rendering. |
 | User clicks **Undo** in **Transcript & EDL** | Restores the previous EDL revision snapshot from workspace `revisions/` and refreshes **Draft EDL** playback immediately. |
 | User clicks **Reset** in **Transcript & EDL** | Resets `edl.json` to keep all words with default render settings and refreshes **Draft EDL** playback. |
@@ -83,7 +83,7 @@ Provides a local-first browser studio launched from the CLI for a single workspa
 | Machine has no internet connection and no cloud API keys set | Studio launches and runs completely offline for playback, **Draft EDL** skip-playback, offline face tracking (`YuNet`), version-tree checkout/label/delete, B-roll placement editing/rendering of local assets, and HyperFrames authoring/preview/check/render. |
 | User clicks **Analyze video** when `DEEPGRAM_API_KEY` is missing | Fails immediately and displays **DEEPGRAM_API_KEY is missing. Set it in .env or your environment.** inline in **Transcript & EDL**. |
 | User submits an **Agent Chat** prompt for an agent CLI (`codex` or `claude`) that is not on `PATH` | Fails immediately and displays **Agent CLI `<name>` is not available on PATH.** inline in **Agent Chat** without altering workspace state. |
-| Node.js runtime version is below `22.19.0` | Fails immediately when starting `veh studio` with **HyperFrames requires Node.js >=22.19.0 (current: `<version>`).** |
+| Node.js runtime version is below `22.19.0` | Fails immediately when starting `shilp studio` with **HyperFrames requires Node.js >=22.19.0 (current: `<version>`).** |
 | Requested `--port` is already in use | Fails immediately with **Port `<port>` is already in use; pass `--port <n>` to choose another port.** |
 | A second render, analysis, face-tracking, or agent request arrives while another workspace job is active | Rejects the request with HTTP `409` and **Another workspace job is currently running.** |
 | A mutating HTTP request originates from a cross-origin site (not `http://127.0.0.1:<port>` or `http://localhost:<port>`) | Rejects the request with HTTP `403` and **Cross-origin studio mutations are not allowed.** |
@@ -93,7 +93,7 @@ Provides a local-first browser studio launched from the CLI for a single workspa
 
 - Multi-workspace switching or remote/cloud hosting (authentication, multi-user sessions, or non-loopback network binding).
 - In-browser HTML/CSS/JS code editor (use **Agent Chat** or your local editor to modify `compositions/<name>/`; the studio watches files and refreshes `<hyperframes-player>` live).
-- Dedicated B-roll placement form, stock B-roll search forms, or Playwright interactive web-capture recorders built directly into the browser UI (continue using **Agent Chat**, **HyperFrames**, or the `veh broll` CLI from feature 03).
+- Dedicated B-roll placement form, stock B-roll search forms, or Playwright interactive web-capture recorders built directly into the browser UI (continue using **Agent Chat**, **HyperFrames**, or the `shilp broll` CLI from feature 03).
 - Visual drag-and-drop canvas positioning of arbitrary HTML/GSAP elements or node-based visual shader editing inside HyperFrames compositions.
 - Low-resolution proxy transcoding for 4K source playback.
 - Multi-speaker Active Speaker Detection (ASD) and audio music/SFX timeline tracks.

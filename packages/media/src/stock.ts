@@ -6,7 +6,7 @@ import {
   workspacePaths,
   type BrollAssetKind,
   type BrollLayout,
-} from "@veh/core";
+} from "@shilp/core";
 import {
   MISSING_STOCK_KEY_ERROR,
   resolvePexelsApiKey,

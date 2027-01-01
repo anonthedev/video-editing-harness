@@ -278,7 +278,7 @@ export function buildHyperframesProjectConfig(): Record<string, unknown> {
 export function renderHyperframesContextScript(
   context: HyperframesContextDocument,
 ): string {
-  return `window.__VEH_CONTEXT = ${JSON.stringify(context, null, 2)};\n`;
+  return `window.__SHILP_CONTEXT = ${JSON.stringify(context, null, 2)};\n`;
 }
 
 function fmtDurationSec(durationMs: number): string {
@@ -578,7 +578,7 @@ export function renderHyperframesTemplateHtml(
     </div>
 
     <script>
-      const ctx = window.__VEH_CONTEXT || { width: ${w}, height: ${h}, durationMs: ${context.durationMs}, words: [] };
+      const ctx = window.__SHILP_CONTEXT || { width: ${w}, height: ${h}, durationMs: ${context.durationMs}, words: [] };
       const tl = gsap.timeline({ paused: true });
 
       const PIP_CORNERS = {
@@ -767,7 +767,7 @@ export function renderHyperframesTemplateHtml(
     </div>
 
     <script>
-      const ctx = window.__VEH_CONTEXT || { durationMs: ${context.durationMs}, words: [] };
+      const ctx = window.__SHILP_CONTEXT || { durationMs: ${context.durationMs}, words: [] };
       const tl = gsap.timeline({ paused: true });
       const layer = document.getElementById("captions-layer");
       const words = Array.isArray(ctx.words) ? ctx.words : [];

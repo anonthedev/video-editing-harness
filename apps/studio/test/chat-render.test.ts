@@ -26,7 +26,7 @@ describe("Studio Markdown parser and Agent Loop trace view", () => {
       "> Ready to reframe to 9:16 next.",
       "",
       "```bash",
-      "veh checkout video.veh v1",
+      "shilp checkout video.shilp v1",
       "```",
       "",
       "---",
@@ -63,16 +63,16 @@ describe("Studio Markdown parser and Agent Loop trace view", () => {
     expect(blocks[5]).toEqual({
       type: "code",
       lang: "bash",
-      code: "veh checkout video.veh v1",
+      code: "shilp checkout video.shilp v1",
     });
   });
 
   it("pairs tool_start/tool_end into structured loop steps, groups thoughts, and filters noise", () => {
-    expect(normalizeToolName("mcp__veh__render_rough_cut")).toEqual({
+    expect(normalizeToolName("mcp__shilp__render_rough_cut")).toEqual({
       shortName: "render_rough_cut",
       label: "Render rough cut",
     });
-    expect(normalizeToolName("veh.reframe_video")).toEqual({
+    expect(normalizeToolName("shilp.reframe_video")).toEqual({
       shortName: "reframe_video",
       label: "Reframe video",
     });
@@ -89,7 +89,7 @@ describe("Studio Markdown parser and Agent Loop trace view", () => {
         {
           timestamp: "2026-12-30T10:00:00.000Z",
           kind: "meta",
-          summary: "starting opencode via ACP (model=default, workspace=/tmp/a.veh)",
+          summary: "starting opencode via ACP (model=default, workspace=/tmp/a.shilp)",
         },
         {
           timestamp: "2026-12-30T10:00:00.200Z",
@@ -109,23 +109,23 @@ describe("Studio Markdown parser and Agent Loop trace view", () => {
         {
           timestamp: "2026-12-30T10:00:01.500Z",
           kind: "tool_start",
-          summary: 'tool -> veh.get_transcript({"workspaceDir":"/tmp/a.veh"})',
+          summary: 'tool -> shilp.get_transcript({"workspaceDir":"/tmp/a.shilp"})',
         },
         {
           timestamp: "2026-12-30T10:00:02.000Z",
           kind: "tool_end",
-          summary: "tool <- veh.get_transcript [completed]",
+          summary: "tool <- shilp.get_transcript [completed]",
         },
         {
           timestamp: "2026-12-30T10:00:02.500Z",
           kind: "tool_start",
           summary:
-            'tool -> mcp__veh__apply_edl_ops({"workspaceDir":"/tmp/a.veh","reason":"Drop fillers","ops":[1,2]})',
+            'tool -> mcp__shilp__apply_edl_ops({"workspaceDir":"/tmp/a.shilp","reason":"Drop fillers","ops":[1,2]})',
         },
         {
           timestamp: "2026-12-30T10:00:03.700Z",
           kind: "tool_end",
-          summary: "tool <- mcp__veh__apply_edl_ops [completed]",
+          summary: "tool <- mcp__shilp__apply_edl_ops [completed]",
         },
         {
           timestamp: "2026-12-30T10:00:04.000Z",
@@ -172,7 +172,7 @@ describe("Studio Markdown parser and Agent Loop trace view", () => {
         {
           timestamp: "2026-12-30T10:00:00.000Z",
           kind: "tool_start",
-          summary: 'tool -> veh.render_rough_cut({"workspaceDir":"/tmp/a.veh"})',
+          summary: 'tool -> shilp.render_rough_cut({"workspaceDir":"/tmp/a.shilp"})',
         },
       ],
     };

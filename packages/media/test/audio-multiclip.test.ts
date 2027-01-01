@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readAudioMixDocument, readVersionTree } from "@veh/core";
+import { readAudioMixDocument, readVersionTree } from "@shilp/core";
 import {
   addSourceClip,
   assembleClips,
@@ -112,7 +112,7 @@ describe("voice cleanup (RNNoise + ducked music) & folder-first multi-clip assem
   });
 
   it("initializes an empty folder, ingests mismatched clips, reorders, and stitches them into a unified timeline", async () => {
-    const tmp = await makeTempDir("veh-multiclip-");
+    const tmp = await makeTempDir("shilp-multiclip-");
     const projectDir = path.join(tmp, "my-video-project");
 
     // 1. Folder-first empty initialization
@@ -170,7 +170,7 @@ describe("voice cleanup (RNNoise + ducked music) & folder-first multi-clip assem
   }, 30_000);
 
   it("enhances voice with RNNoise isolate_voice preset + auto-ducked music bed and commits an audio version", async () => {
-    const tmp = await makeTempDir("veh-audio-");
+    const tmp = await makeTempDir("shilp-audio-");
     const projectDir = path.join(tmp, "voice-project");
     const clip = path.join(tmp, "talking.mp4");
     const music = path.join(tmp, "bg-music.wav");
@@ -218,7 +218,7 @@ describe("voice cleanup (RNNoise + ducked music) & folder-first multi-clip assem
   }, 30_000);
 
   it("isolates voice via ElevenLabs Audio Isolation API (multipart xi-api-key) and muxes losslessly with ducked music", async () => {
-    const tmp = await makeTempDir("veh-audio-el-");
+    const tmp = await makeTempDir("shilp-audio-el-");
     const projectDir = path.join(tmp, "el-project");
     const clip = path.join(tmp, "talking.mp4");
     const cleanVoiceWav = path.join(tmp, "clean-voice.wav");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultRenderOptions } from "@veh/core";
+import { defaultRenderOptions } from "@shilp/core";
 import {
   buildLoudnormMeasureFilterGraph,
   buildRoughCutFilterGraph,
@@ -114,7 +114,7 @@ describe("FFmpeg filter_complex builder", () => {
     });
   });
 
-  it("caps FFmpeg thread counts safely for desktop headroom and honors VEH_FFMPEG_THREADS", () => {
+  it("caps FFmpeg thread counts safely for desktop headroom and honors SHILP_FFMPEG_THREADS", () => {
     expect(computeSafeFfmpegThreads(2, "")).toBe(1);
     expect(computeSafeFfmpegThreads(4, "")).toBe(2);
     expect(computeSafeFfmpegThreads(8, "")).toBe(4);

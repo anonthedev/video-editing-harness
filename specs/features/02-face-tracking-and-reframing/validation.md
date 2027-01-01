@@ -27,9 +27,9 @@ Fill these in when you run it.
 - Sample video(s): `input2_hd.mp4` (`2160×3840`, `28.61s`) and a `1920×1080` `10s` moving-speaker landscape clip derived from `input2_hd.mp4` (in isolated `/tmp` scratch copies)
 - Date: 2026-12-30
 
-- [x] `veh faces <video.mp4>` creates `<video>.veh/faces.json` completely offline and detects the speaker's face and 5 landmarks across the clip.
-- [x] `veh contact-sheet <video.veh> --overlays --safe-zones` produces `.cache/contact-sheet.png` showing accurate face boxes, planned crop window, timestamps, and `9:16` safe-zone guides.
-- [x] `veh reframe <video.veh> --aspect 9:16` produces a playable `1080×1920` `output/reframed.mp4` with the speaker's eye-line near the upper third (`35%`), smooth camera motion without jitter, and synchronized audio.
+- [x] `shilp faces <video.mp4>` creates `<video>.shilp/faces.json` completely offline and detects the speaker's face and 5 landmarks across the clip.
+- [x] `shilp contact-sheet <video.shilp> --overlays --safe-zones` produces `.cache/contact-sheet.png` showing accurate face boxes, planned crop window, timestamps, and `9:16` safe-zone guides.
+- [x] `shilp reframe <video.shilp> --aspect 9:16` produces a playable `1080×1920` `output/reframed.mp4` with the speaker's eye-line near the upper third (`35%`), smooth camera motion without jitter, and synchronized audio.
 
 ## Record
 
